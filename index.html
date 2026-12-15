@@ -176,7 +176,18 @@
         View Complete Unit Log
       </button>
     </div>
-    
+
+    <!-- Ribbon Panel: Google Drive & Apps Script Endpoint Config -->
+    <div id="ribbonPanel-cloud" class="hidden px-4 py-2.5 bg-[#fafbfc] flex flex-wrap items-center gap-3 text-xs">
+      <span class="font-semibold text-slate-700">Apps Script Web App URL:</span>
+      <input type="url" id="gasWebAppUrlInput" placeholder="https://script.google.com/macros/s/.../exec" class="flex-1 min-w-[280px] max-w-lg border border-slate-300 rounded-lg px-3 py-1.5 bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+      <button onclick="saveGasEndpointUrl()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-3.5 py-1.5 rounded-lg transition cursor-pointer">
+        Save URL
+      </button>
+      <a href="https://drive.google.com/drive/folders/16qV9J2Nz6cYNXs4cri3_pBj4V0g6lT3N?usp=sharing" target="_blank" rel="noopener noreferrer" class="text-indigo-700 hover:text-indigo-900 font-semibold underline ml-auto">
+        Open Target Drive Folder ↗
+      </a>
+    </div>
   </div>
 
   <!-- MAIN WORKSPACE -->
