@@ -6,26 +6,12 @@ const GAS_URL_STORAGE_KEY = 'eves_residences_maintenance_gas_url';
 const TARGET_DRIVE_FOLDER_ID = '16qV9J2Nz6cYNXs4cri3_pBj4V0g6lT3N';
 
 const DEFAULT_GAS_WEB_APP_URL =
-  'https://script.google.com/macros/s/AKfycbxbqHVagEabeHyJ9SmrvHwbfphuVCwng8psutkgOHodBbF6Q0fOmW_6iye_oz9qftzzww/exec';
+  'https://script.google.com/macros/s/AKfycbzUaHldM6Iyp35H91I9HSdHgilZIkVE90ZAYvLmf9tP2Z0eHChWJAzRNpYVZW0IgJ5-2w/exec';
 
 const PROPERTIES = [
   'ECO 1', 'ECO 2', 'GREEN', 'HOMEY', 'ADI',
   'KALAYAAN', 'PLEASANT', 'DREAM', 'PENTHAUZ'
 ];
-
-// Cost thresholds (PHP) requiring accounting approval if exceeded
-const TASK_THRESHOLDS = {
-  'Appliance Repair': 2500,
-  'Carpentry': 2000,
-  'Cleaning': 1000,
-  'Electrical': 2000,
-  'HVAC / Aircon': 3000,
-  'Painting': 1500,
-  'Pest Control': 1500,
-  'Plumbing': 2000,
-  'Unit Turnover': 5000,
-  'Other': 1500
-};
 
 let jobOrders = [];
 let activePropertyTab = 'ECO 1';
@@ -193,7 +179,7 @@ function updateKnownUnitsDatalist() {
 // RIBBON NAVIGATION
 // =========================================================================
 function switchRibbonTab(tabName) {
-  ['home', 'history', 'thresholds', 'cloud'].forEach(name => {
+  ['home', 'history', 'cloud'].forEach(name => {
     const btn = document.getElementById(`ribTab-${name}`);
     const panel = document.getElementById(`ribbonPanel-${name}`);
     if (name === tabName) {
@@ -273,7 +259,7 @@ async function exportToDrive() {
 }
 
 // =========================================================================
-// FORM LOGIC & THRESHOLD CHECK
+// FORM LOGIC
 // =========================================================================
 function syncSidebarPropertyToTab(prop) {
   activePropertyTab = prop;
@@ -281,29 +267,6 @@ function syncSidebarPropertyToTab(prop) {
   renderTable();
   updateKnownUnitsDatalist();
   updateUnitHistoryBadge();
-}
-
-function evaluateCostThreshold() {
-  const task = document.getElementById('formTaskType').value;
-  const cost = parseFloat(document.getElementById('formCost').value) || 0;
-  const warningEl = document.getElementById('thresholdWarning');
-
-  if (!task) {
-    warningEl.className = 'text-[11px] text-slate-500 mt-1';
-    warningEl.textContent = 'If this exceeds the task-type threshold, accounting approval is required.';
-    return false;
-  }
-
-  const limit = TASK_THRESHOLDS[task] ?? 1500;
-  if (cost > limit) {
-    warningEl.className = 'text-[11px] text-rose-600 font-semibold mt-1';
-    warningEl.textContent = `Exceeds ₱${limit.toLocaleString()} threshold for ${task} — Accounting approval required.`;
-    return true;
-  } else {
-    warningEl.className = 'text-[11px] text-emerald-700 mt-1';
-    warningEl.textContent = `Within ₱${limit.toLocaleString()} threshold for ${task}.`;
-    return false;
-  }
 }
 
 function updateUnitHistoryBadge() {
@@ -346,8 +309,7 @@ async function handleCreateJobOrder(e) {
   const technician = document.getElementById('formTechnician').value.trim() || 'Unassigned';
   const cost = parseFloat(document.getElementById('formCost').value) || 0;
 
-  const exceedsThreshold = evaluateCostThreshold();
-  const status = exceedsThreshold ? 'For Accounting Approval' : 'Pending';
+  const status = 'Pending';
   const joNumber = 'JO-' + String(jobOrders.length + 1).padStart(4, '0');
   const nowIso = new Date().toISOString();
 
@@ -382,7 +344,6 @@ async function handleCreateJobOrder(e) {
     requestedBy,
     technician,
     cost,
-    requiresApproval: exceedsThreshold,
     status,
     dateSent: '',
     createdAt: nowIso,
@@ -414,7 +375,6 @@ function resetJobOrderForm(keepProperty) {
   document.getElementById('formPriority').value = 'Normal';
   document.getElementById('formCost').value = 0;
   setDefaultScheduledDate();
-  evaluateCostThreshold();
   updateUnitHistoryBadge();
 }
 
@@ -529,11 +489,6 @@ function renderTable() {
       </td>
       <td class="py-3 px-3 whitespace-nowrap font-semibold text-slate-800">
         ₱${Number(item.cost).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-        ${
-          item.requiresApproval
-            ? `<span class="block text-[10px] text-rose-600 font-medium">Over Threshold</span>`
-            : ''
-        }
       </td>
       <td class="py-3 px-3 whitespace-nowrap text-slate-600">
         <div>${escapeHtml(item.technician)}</div>
@@ -577,13 +532,11 @@ function renderTable() {
 function updateCounters(orders) {
   const pending = orders.filter(j => j.status === 'Pending').length;
   const inProgress = orders.filter(j => j.status === 'In Progress').length;
-  const approval = orders.filter(j => j.status === 'For Accounting Approval').length;
   const sent = orders.filter(j => j.status === 'Sent').length;
   const completed = orders.filter(j => j.status === 'Completed').length;
 
   document.getElementById('countPending').textContent = `${pending} Pending`;
   document.getElementById('countInProgress').textContent = `${inProgress} In Progress`;
-  document.getElementById('countApproval').textContent = `${approval} For Approval`;
   document.getElementById('countSent').textContent = `${sent} Sent`;
   document.getElementById('countCompleted').textContent = `${completed} Completed`;
 }
@@ -601,7 +554,6 @@ function renderPriorityBadge(priority) {
 function renderStatusBadge(status) {
   const map = {
     'Pending': 'bg-amber-100 text-amber-800',
-    'For Accounting Approval': 'bg-rose-100 text-rose-800',
     'In Progress': 'bg-sky-100 text-sky-800',
     'Sent': 'bg-indigo-100 text-indigo-800',
     'Completed': 'bg-emerald-100 text-emerald-800',
@@ -674,7 +626,7 @@ function regenerateJobOrderSlip(id) {
           <div class="text-slate-500 mt-1">Assigned Technician</div>
         </div>
         <div>
-          <div class="pt-6"><strong>${item.requiresApproval ? 'Accounting Approval Req.' : 'Operations Approved'}</strong></div>
+          <div class="pt-6"><strong>Operations</strong></div>
           <div class="text-slate-500 mt-1">Approved By</div>
         </div>
       </div>
@@ -731,14 +683,12 @@ function downloadJobOrderImage(id) {
   canvas.width = W;
   canvas.height = H;
 
-  // White background + outer border
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = '#cbd5e1';
   ctx.lineWidth = 3;
   ctx.strokeRect(36, 36, W - 72, H - 72);
 
-  // Header Banner
   ctx.fillStyle = '#156534';
   ctx.fillRect(36, 36, W - 72, 110);
 
@@ -749,14 +699,12 @@ function downloadJobOrderImage(id) {
   ctx.fillStyle = '#d1fae5';
   ctx.fillText('MAINTENANCE JOB ORDER & UNIT SERVICE RECORD', 72, 118);
 
-  // Control Number Pill
   ctx.fillStyle = '#ffffff';
   ctx.font = 'bold 22px monospace';
   ctx.textAlign = 'right';
   ctx.fillText(item.joNumber, W - 72, 98);
   ctx.textAlign = 'left';
 
-  // Metadata Grid
   let y = 195;
   const drawField = (label, value, xPos, yPos) => {
     ctx.fillStyle = '#64748b';
@@ -784,7 +732,6 @@ function downloadJobOrderImage(id) {
   drawField('Status', item.status, 72, y);
   drawField('Date Sent', item.dateSent ? formatShortDate(item.dateSent) : 'Not yet sent', 520, y);
 
-  // Divider
   y += 55;
   ctx.strokeStyle = '#e2e8f0';
   ctx.lineWidth = 2;
@@ -793,7 +740,6 @@ function downloadJobOrderImage(id) {
   ctx.lineTo(W - 72, y);
   ctx.stroke();
 
-  // Issue Description Box
   y += 38;
   ctx.fillStyle = '#475569';
   ctx.font = 'bold 15px Inter, Arial, sans-serif';
@@ -807,7 +753,6 @@ function downloadJobOrderImage(id) {
   ctx.font = '500 18px Inter, Arial, sans-serif';
   wrapCanvasText(ctx, item.description || '—', 94, y + 36, W - 188, 28, 5);
 
-  // Fix / Change Log Box
   y += 215;
   ctx.fillStyle = '#156534';
   ctx.font = 'bold 15px Inter, Arial, sans-serif';
@@ -829,19 +774,18 @@ function downloadJobOrderImage(id) {
     6
   );
 
-  // Sign-off Footer
   y += 285;
   ctx.fillStyle = '#0f172a';
   ctx.font = 'bold 17px Inter, Arial, sans-serif';
   ctx.fillText(item.requestedBy || 'Admin', 72, y);
   ctx.fillText(item.technician || 'Unassigned', 410, y);
-  ctx.fillText(item.requiresApproval ? 'Accounting Approval Req.' : 'Operations Approved', 710, y);
+  ctx.fillText('Operations', 710, y);
 
   ctx.fillStyle = '#64748b';
   ctx.font = '500 14px Inter, Arial, sans-serif';
   ctx.fillText('Requested By', 72, y + 24);
   ctx.fillText('Assigned Technician', 410, y + 24);
-  ctx.fillText('Approval Status', 710, y + 24);
+  ctx.fillText('Approved By', 710, y + 24);
 
   const dataUrl = canvas.toDataURL('image/png');
   const a = document.createElement('a');
@@ -955,7 +899,6 @@ async function saveJobOrderUpdate(e) {
   const newDescription = document.getElementById('editDescription').value.trim();
   const newFixLog = document.getElementById('editFixLog').value.trim();
 
-  const limit = TASK_THRESHOLDS[newTaskType] ?? 1500;
   const nowIso = new Date().toISOString();
   if (!Array.isArray(item.history)) item.history = [];
 
@@ -970,7 +913,6 @@ async function saveJobOrderUpdate(e) {
   item.taskType = newTaskType;
   item.status = newStatus;
   item.cost = newCost;
-  item.requiresApproval = newCost > limit;
   item.technician = newTech;
   item.completedDate = newDate;
   item.description = newDescription;
