@@ -15,6 +15,8 @@ const PROPERTIES = [
 
 let jobOrders = [];
 let activePropertyTab = 'ECO 1';
+let activeMainView = 'table'; // 'table' | 'calendar'
+let calendarCursorDate = new Date(); // Tracks displayed year & month
 
 // =========================================================================
 // INITIALIZATION
@@ -26,7 +28,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   setDefaultScheduledDate();
   updateNextJoPreview();
   renderPropertyTabs();
-  renderTable();
+  refreshActiveView();
   updateKnownUnitsDatalist();
   startClock();
 
@@ -92,7 +94,7 @@ async function syncFromCloudOnLoad() {
         jobOrders = data.records;
         saveToStorage();
         renderPropertyTabs();
-        renderTable();
+        refreshActiveView();
       }
       setSyncBadge('Drive & Sheets Synced');
     } else {
@@ -139,7 +141,7 @@ function startClock() {
 }
 
 function setDefaultScheduledDate() {
-  const today = new Date().toISOString().split('T')[0];
+  const today = toIsoDateString(new Date());
   document.getElementById('formScheduledDate').value = today;
 }
 
@@ -176,10 +178,10 @@ function updateKnownUnitsDatalist() {
 }
 
 // =========================================================================
-// RIBBON NAVIGATION
+// RIBBON & VIEW SWITCHING (TABLE vs CUSTOM CALENDAR)
 // =========================================================================
 function switchRibbonTab(tabName) {
-  ['home', 'history', 'cloud'].forEach(name => {
+  ['home', 'calendar', 'history', 'cloud'].forEach(name => {
     const btn = document.getElementById(`ribTab-${name}`);
     const panel = document.getElementById(`ribbonPanel-${name}`);
     if (name === tabName) {
@@ -192,6 +194,261 @@ function switchRibbonTab(tabName) {
       panel.classList.add('hidden');
     }
   });
+
+  if (tabName === 'calendar') {
+    setMainView('calendar', false);
+  }
+}
+
+function setMainView(viewName, syncRibbon = true) {
+  activeMainView = viewName;
+
+  const tableContainer = document.getElementById('printArea');
+  const calendarContainer = document.getElementById('customCalendarView');
+  const tableBtn = document.getElementById('viewBtn-table');
+  const calBtn = document.getElementById('viewBtn-calendar');
+
+  if (viewName === 'calendar') {
+    tableContainer.classList.add('hidden');
+    calendarContainer.classList.remove('hidden');
+
+    calBtn.classList.add('bg-white', 'text-[#156534]', 'font-bold', 'shadow-2xs');
+    calBtn.classList.remove('text-slate-600', 'font-semibold');
+    tableBtn.classList.remove('bg-white', 'text-slate-800', 'font-bold', 'shadow-2xs');
+    tableBtn.classList.add('text-slate-600', 'font-semibold');
+
+    if (syncRibbon) {
+      switchRibbonTab('calendar');
+    }
+    renderCalendar();
+  } else {
+    calendarContainer.classList.add('hidden');
+    tableContainer.classList.remove('hidden');
+
+    tableBtn.classList.add('bg-white', 'text-slate-800', 'font-bold', 'shadow-2xs');
+    tableBtn.classList.remove('text-slate-600', 'font-semibold');
+    calBtn.classList.remove('bg-white', 'text-[#156534]', 'font-bold', 'shadow-2xs');
+    calBtn.classList.add('text-slate-600', 'font-semibold');
+
+    renderTable();
+  }
+}
+
+function refreshActiveView() {
+  if (activeMainView === 'calendar') {
+    renderCalendar();
+  } else {
+    renderTable();
+  }
+}
+
+// =========================================================================
+// CUSTOM INTERACTIVE CALENDAR LOGIC
+// =========================================================================
+function changeCalendarMonth(delta) {
+  calendarCursorDate = new Date(
+    calendarCursorDate.getFullYear(),
+    calendarCursorDate.getMonth() + delta,
+    1
+  );
+  renderCalendar();
+}
+
+function goToCurrentMonth() {
+  calendarCursorDate = new Date();
+  renderCalendar();
+}
+
+function syncCalendarScope(val) {
+  const ribSelect = document.getElementById('calendarScopeSelect');
+  const inlineSelect = document.getElementById('calendarScopeInline');
+  if (ribSelect) ribSelect.value = val;
+  if (inlineSelect) inlineSelect.value = val;
+  renderCalendar();
+}
+
+function selectDateForNewJobOrder(isoDate) {
+  const dateInput = document.getElementById('formScheduledDate');
+  const unitInput = document.getElementById('formUnit');
+  if (dateInput) {
+    dateInput.value = isoDate;
+  }
+  if (unitInput) {
+    unitInput.focus();
+  }
+  showToast(`Scheduled date set to ${formatShortDate(isoDate)}`);
+}
+
+function normalizeToIsoDate(dateStr) {
+  if (!dateStr) return '';
+  const s = String(dateStr).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) {
+    const [dd, mm, yyyy] = s.split('/');
+    return `${yyyy}-${mm}-${dd}`;
+  }
+  const d = new Date(s);
+  if (!isNaN(d.getTime())) {
+    return toIsoDateString(d);
+  }
+  return '';
+}
+
+function toIsoDateString(d) {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function renderCalendar() {
+  const grid = document.getElementById('customCalendarGrid');
+  const monthTitleEl = document.getElementById('calendarMonthTitle');
+  const ribbonMonthLabelEl = document.getElementById('ribbonCalendarMonthLabel');
+  if (!grid) return;
+
+  const year = calendarCursorDate.getFullYear();
+  const month = calendarCursorDate.getMonth();
+  const monthLabel = new Date(year, month, 1).toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric'
+  });
+
+  if (monthTitleEl) monthTitleEl.textContent = monthLabel;
+  if (ribbonMonthLabelEl) ribbonMonthLabelEl.textContent = monthLabel;
+
+  const scope = document.getElementById('calendarScopeInline')?.value || 'ACTIVE';
+  const search = document.getElementById('searchInput').value.trim().toLowerCase();
+  const taskFilter = document.getElementById('filterTaskType').value;
+  const statusFilter = document.getElementById('filterStatus').value;
+
+  const baseOrders =
+    scope === 'ALL'
+      ? jobOrders
+      : jobOrders.filter(j => j.property === activePropertyTab);
+
+  updateCounters(baseOrders);
+
+  const filteredOrders = baseOrders.filter(item => {
+    const matchesTask = taskFilter === 'ALL' || item.taskType === taskFilter;
+    const matchesStatus = statusFilter === 'ALL' || item.status === statusFilter;
+    const matchesSearch =
+      !search ||
+      item.joNumber.toLowerCase().includes(search) ||
+      item.unit.toLowerCase().includes(search) ||
+      item.taskType.toLowerCase().includes(search) ||
+      item.description.toLowerCase().includes(search) ||
+      (item.fixLog && item.fixLog.toLowerCase().includes(search)) ||
+      item.technician.toLowerCase().includes(search);
+    return matchesTask && matchesStatus && matchesSearch;
+  });
+
+  // Group filtered orders by YYYY-MM-DD
+  const ordersByDate = {};
+  filteredOrders.forEach(item => {
+    const iso = normalizeToIsoDate(item.scheduledDate);
+    if (!iso) return;
+    if (!ordersByDate[iso]) ordersByDate[iso] = [];
+    ordersByDate[iso].push(item);
+  });
+
+  const firstDayOfWeek = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const prevMonthDays = new Date(year, month, 0).getDate();
+  const totalCells = Math.ceil((firstDayOfWeek + daysInMonth) / 7) * 7;
+  const todayIso = toIsoDateString(new Date());
+
+  let html = '';
+  let monthJobCount = 0;
+  let monthTotalCost = 0;
+
+  for (let cellIdx = 0; cellIdx < totalCells; cellIdx++) {
+    let cellDate;
+    let isCurrentMonth = true;
+
+    if (cellIdx < firstDayOfWeek) {
+      const dayNum = prevMonthDays - firstDayOfWeek + cellIdx + 1;
+      cellDate = new Date(year, month - 1, dayNum);
+      isCurrentMonth = false;
+    } else if (cellIdx >= firstDayOfWeek + daysInMonth) {
+      const dayNum = cellIdx - (firstDayOfWeek + daysInMonth) + 1;
+      cellDate = new Date(year, month + 1, dayNum);
+      isCurrentMonth = false;
+    } else {
+      const dayNum = cellIdx - firstDayOfWeek + 1;
+      cellDate = new Date(year, month, dayNum);
+    }
+
+    const iso = toIsoDateString(cellDate);
+    const isToday = iso === todayIso;
+    const dayJobs = ordersByDate[iso] || [];
+
+    if (isCurrentMonth) {
+      monthJobCount += dayJobs.length;
+      dayJobs.forEach(j => {
+        monthTotalCost += Number(j.cost) || 0;
+      });
+    }
+
+    const cellBg = !isCurrentMonth
+      ? 'bg-slate-50/80 text-slate-400'
+      : isToday
+        ? 'bg-emerald-50/40'
+        : 'bg-white hover:bg-slate-50/60';
+
+    const dayBadgeClass = isToday
+      ? 'bg-[#156534] text-white font-bold px-2 py-0.5 rounded-full'
+      : isCurrentMonth
+        ? 'text-slate-700 font-semibold'
+        : 'text-slate-400 font-medium';
+
+    html += `
+      <div class="min-h-[112px] p-1.5 flex flex-col justify-between group transition ${cellBg}">
+        <div>
+          <div class="flex items-center justify-between mb-1 px-0.5">
+            <span class="text-[11px] ${dayBadgeClass}">${cellDate.getDate()}</span>
+            <button type="button" onclick="selectDateForNewJobOrder('${iso}')" title="Schedule Job Order on ${formatShortDate(iso)}" class="opacity-0 group-hover:opacity-100 text-[10px] font-semibold text-[#156534] hover:bg-emerald-100 px-1.5 py-0.5 rounded transition cursor-pointer">
+              + Add
+            </button>
+          </div>
+          <div class="space-y-1 max-h-[96px] overflow-y-auto pr-0.5">
+            ${dayJobs.map(job => renderCalendarEventChip(job, scope === 'ALL')).join('')}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  grid.innerHTML = html;
+
+  const scopeText = scope === 'ALL' ? 'All Properties' : activePropertyTab;
+  document.getElementById('footerRecordSummary').textContent =
+    `${monthLabel}: ${monthJobCount} scheduled job order${monthJobCount === 1 ? '' : 's'} (${scopeText})`;
+  document.getElementById('footerTotalCost').textContent =
+    `Month Scheduled Cost: ₱${monthTotalCost.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function renderCalendarEventChip(job, showProperty) {
+  const statusStyles = {
+    'Pending': 'bg-amber-100/90 border-amber-300 text-amber-950 hover:bg-amber-200/80',
+    'In Progress': 'bg-sky-100/90 border-sky-300 text-sky-950 hover:bg-sky-200/80',
+    'Sent': 'bg-indigo-100/90 border-indigo-300 text-indigo-950 hover:bg-indigo-200/80',
+    'Completed': 'bg-emerald-100/90 border-emerald-300 text-emerald-950 hover:bg-emerald-200/80',
+    'Cancelled': 'bg-slate-200/90 border-slate-300 text-slate-600 line-through'
+  };
+  const cls = statusStyles[job.status] || statusStyles['Pending'];
+  const prefix = showProperty ? `${escapeHtml(job.property)} • ` : '';
+
+  return `
+    <button type="button" onclick="openUpdateModal('${escapeAttr(job.id)}')" title="${escapeAttr(`${job.joNumber} | ${job.property} Unit ${job.unit} | ${job.taskType} (${job.status}) — ${job.description}`)}" class="w-full text-left px-1.5 py-1 rounded border text-[10px] leading-tight transition cursor-pointer block ${cls}">
+      <div class="font-bold truncate">
+        ${prefix}Unit ${escapeHtml(job.unit)} • ${escapeHtml(job.taskType)}
+      </div>
+      <div class="truncate opacity-80">
+        ${escapeHtml(job.joNumber)}: ${escapeHtml(job.description)}
+      </div>
+    </button>
+  `;
 }
 
 // =========================================================================
@@ -264,7 +521,7 @@ async function exportToDrive() {
 function syncSidebarPropertyToTab(prop) {
   activePropertyTab = prop;
   renderPropertyTabs();
-  renderTable();
+  refreshActiveView();
   updateKnownUnitsDatalist();
   updateUnitHistoryBadge();
 }
@@ -354,9 +611,16 @@ async function handleCreateJobOrder(e) {
   jobOrders.unshift(newOrder);
   saveToStorage();
 
+  // Focus calendar month to the newly scheduled date if currently on Calendar view
+  const parsedSched = normalizeToIsoDate(scheduledDate);
+  if (parsedSched) {
+    const [y, m] = parsedSched.split('-').map(Number);
+    calendarCursorDate = new Date(y, m - 1, 1);
+  }
+
   activePropertyTab = property;
   renderPropertyTabs();
-  renderTable();
+  refreshActiveView();
   resetJobOrderForm(property);
   showToast(`${joNumber} logged for ${property} Unit ${unit}`);
 
@@ -395,7 +659,7 @@ function renderPropertyTabs() {
       activePropertyTab = prop;
       document.getElementById('formProperty').value = prop;
       renderPropertyTabs();
-      renderTable();
+      refreshActiveView();
       updateKnownUnitsDatalist();
     };
 
@@ -842,7 +1106,7 @@ async function markJobOrderSent(id) {
 
   saveToStorage();
   renderPropertyTabs();
-  renderTable();
+  refreshActiveView();
   showToast(`${item.joNumber} marked as Sent (${formatShortDate(todayIsoDate)})`);
 
   try {
@@ -854,7 +1118,7 @@ async function markJobOrderSent(id) {
 }
 
 // =========================================================================
-// ROW ACTION 4: EDIT (UPDATE MODAL — LOG FIXES / STATUS / PARTS CHANGED)
+// ROW ACTION 4: EDIT (UPDATE MODAL — LOG FIXES / STATUS / SCHEDULED DATE)
 // =========================================================================
 function openUpdateModal(id) {
   const item = jobOrders.find(j => j.id === id);
@@ -869,10 +1133,12 @@ function openUpdateModal(id) {
   document.getElementById('editUnit').value = item.unit;
   document.getElementById('editTaskType').value = item.taskType;
   document.getElementById('editStatus').value = item.status;
+  document.getElementById('editScheduledDate').value =
+    normalizeToIsoDate(item.scheduledDate) || toIsoDateString(new Date());
   document.getElementById('editCost').value = item.cost;
   document.getElementById('editTechnician').value = item.technician;
   document.getElementById('editCompletedDate').value =
-    item.completedDate || new Date().toISOString().split('T')[0];
+    normalizeToIsoDate(item.completedDate) || toIsoDateString(new Date());
   document.getElementById('editDescription').value = item.description || '';
   document.getElementById('editFixLog').value = item.fixLog || '';
 
@@ -893,6 +1159,7 @@ async function saveJobOrderUpdate(e) {
   const newUnit = document.getElementById('editUnit').value.trim().toUpperCase() || item.unit;
   const newTaskType = document.getElementById('editTaskType').value || item.taskType;
   const newStatus = document.getElementById('editStatus').value;
+  const newScheduledDate = document.getElementById('editScheduledDate').value || item.scheduledDate;
   const newCost = parseFloat(document.getElementById('editCost').value) || 0;
   const newTech = document.getElementById('editTechnician').value.trim() || 'Unassigned';
   const newDate = document.getElementById('editCompletedDate').value;
@@ -905,13 +1172,14 @@ async function saveJobOrderUpdate(e) {
   item.history.push({
     timestamp: nowIso,
     action: `Edited / Status: ${newStatus}`,
-    note: newFixLog,
+    note: newFixLog || `Updated schedule (${formatShortDate(newScheduledDate)}) & details`,
     by: newTech
   });
 
   item.unit = newUnit;
   item.taskType = newTaskType;
   item.status = newStatus;
+  item.scheduledDate = newScheduledDate;
   item.cost = newCost;
   item.technician = newTech;
   item.completedDate = newDate;
@@ -923,7 +1191,7 @@ async function saveJobOrderUpdate(e) {
 
   saveToStorage();
   renderPropertyTabs();
-  renderTable();
+  refreshActiveView();
   closeUpdateModal();
   showToast(`Updated ${item.joNumber} & saved to Unit ${item.unit} history`);
 
@@ -946,7 +1214,7 @@ async function deleteJobOrder(id) {
   jobOrders = jobOrders.filter(j => j.id !== id);
   saveToStorage();
   renderPropertyTabs();
-  renderTable();
+  refreshActiveView();
   showToast(`Deleted ${item.joNumber}`);
 
   try {
@@ -1112,7 +1380,7 @@ function importJSONBackup(event) {
       jobOrders = parsed;
       saveToStorage();
       renderPropertyTabs();
-      renderTable();
+      refreshActiveView();
       showToast(`Imported ${jobOrders.length} job orders`);
       await postToGas({ action: 'save', records: jobOrders });
     } catch (err) {
@@ -1132,7 +1400,7 @@ async function clearAllRecords() {
   jobOrders = [];
   saveToStorage();
   renderPropertyTabs();
-  renderTable();
+  refreshActiveView();
   showToast('All records cleared');
 
   try {
@@ -1163,8 +1431,10 @@ function downloadBlob(content, filename, mimeType) {
 // =========================================================================
 function formatShortDate(dateStr) {
   if (!dateStr) return '—';
-  const parts = String(dateStr).split('-');
-  if (parts.length !== 3) return dateStr;
+  const s = String(dateStr).trim();
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s;
+  const parts = s.split('-');
+  if (parts.length !== 3) return s;
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
