@@ -6,17 +6,19 @@ const GAS_URL_STORAGE_KEY = 'eves_residences_maintenance_gas_url';
 const TARGET_DRIVE_FOLDER_ID = '16qV9J2Nz6cYNXs4cri3_pBj4V0g6lT3N';
 
 const DEFAULT_GAS_WEB_APP_URL =
-  'https://script.google.com/macros/s/AKfycbzUaHldM6Iyp35H91I9HSdHgilZIkVE90ZAYvLmf9tP2Z0eHChWJAzRNpYVZW0IgJ5-2w/exec';
+  'https://script.google.com/macros/s/AKfycbyjGCsPLIwSBeHg5wAGYjb0Bu697rPPuHqUGwk_zw1RmPuBq0l_Ulp6lMWV5Z8rKKaQeA/exec';
 
 const PROPERTIES = [
-  'ECO 1', 'ECO 2', 'GREEN', 'HOMEY', 'ADI',
-  'KALAYAAN', 'PLEASANT', 'DREAM', 'PENTHAUZ'
+  'PARKING', 'ADI', 'ECO 1', 'ECO 2', 'GREEN',
+  'HOMEY', 'KALAYAAN', 'PLEASANT', 'B&B', 'DREAM', 'PENTHAUZ'
 ];
+
+const VALID_STATUSES = ['Pending', 'In Progress', 'Sent', 'Completed', 'Cancelled'];
 
 let jobOrders = [];
 let activePropertyTab = 'ECO 1';
 let activeMainView = 'table'; // 'table' | 'calendar'
-let calendarCursorDate = new Date(); // Tracks displayed year & month
+let calendarCursorDate = new Date();
 
 // =========================================================================
 // INITIALIZATION
@@ -25,7 +27,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   loadFromStorage();
   loadGasEndpointUrl();
   initPropertyControls();
-  setDefaultScheduledDate();
+  setDefaultFormDates();
   updateNextJoPreview();
   renderPropertyTabs();
   refreshActiveView();
@@ -35,10 +37,56 @@ document.addEventListener('DOMContentLoaded', async () => {
   await syncFromCloudOnLoad();
 });
 
+function sanitizeStatus(rawStatus) {
+  const s = String(rawStatus || '').trim();
+  const found = VALID_STATUSES.find(v => v.toLowerCase() === s.toLowerCase());
+  return found || 'Pending';
+}
+
+function normalizePropertyName(rawProp) {
+  const p = String(rawProp || 'ECO 1').trim().toUpperCase();
+  if (p === 'BNB' || p === 'B&B' || p === 'BED AND BATH') return 'B&B';
+  return p;
+}
+
+function sanitizeRecord(item, idx = 0) {
+  const repairIso =
+    normalizeToIsoDate(item.repairDate || item.scheduledDate) ||
+    toIsoDateString(new Date());
+  const assessmentIso = normalizeToIsoDate(item.assessmentDate);
+  const dateSentIso = normalizeToIsoDate(item.dateSent);
+  const completedIso = normalizeToIsoDate(item.completedDate);
+
+  return {
+    id: String(item.id || `jo_${Date.now()}_${idx}`),
+    joNumber: String(item.joNumber || `JO-${String(idx + 1).padStart(4, '0')}`).trim(),
+    property: normalizePropertyName(item.property),
+    unit: String(item.unit || '').trim().toUpperCase(),
+    tenantName: String(item.tenantName || '').trim(),
+    contactNumber: String(item.contactNumber || '').replace(/^'/, '').trim(),
+    taskType: String(item.taskType || 'Other').trim(),
+    priority: String(item.priority || 'Normal').trim(),
+    assessmentDate: assessmentIso,
+    repairDate: repairIso,
+    scheduledDate: repairIso,
+    description: String(item.description || '').trim(),
+    fixLog: String(item.fixLog || '').trim(),
+    cost: Number(item.cost) || 0,
+    requestedBy: String(item.requestedBy || 'Admin').trim(),
+    technician: String(item.technician || 'Unassigned').trim(),
+    status: sanitizeStatus(item.status),
+    dateSent: dateSentIso,
+    completedDate: completedIso,
+    createdAt: String(item.createdAt || new Date().toISOString()),
+    history: Array.isArray(item.history) ? item.history : []
+  };
+}
+
 function loadFromStorage() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    jobOrders = raw ? JSON.parse(raw) : [];
+    const parsed = raw ? JSON.parse(raw) : [];
+    jobOrders = Array.isArray(parsed) ? parsed.map((r, i) => sanitizeRecord(r, i)) : [];
   } catch (err) {
     console.error('Storage load error:', err);
     jobOrders = [];
@@ -75,7 +123,7 @@ function setSyncBadge(text, isWarning = false) {
   const badge = document.getElementById('syncStatusBadge');
   if (!badge) return;
   badge.innerHTML = `
-    <span class="w-2 h-2 rounded-full ${isWarning ? 'bg-amber-300' : 'bg-emerald-400 animate-pulse'}"></span>
+    <span class="w-2 h-2 rounded-full ${isWarning ? 'bg-amber-300' : 'bg-emerald-300 animate-pulse'}"></span>
     ${escapeHtml(text)}
   `;
 }
@@ -91,7 +139,7 @@ async function syncFromCloudOnLoad() {
 
     if (data && data.status === 'success' && Array.isArray(data.records)) {
       if (data.records.length > 0) {
-        jobOrders = data.records;
+        jobOrders = data.records.map((r, i) => sanitizeRecord(r, i));
         saveToStorage();
         renderPropertyTabs();
         refreshActiveView();
@@ -140,9 +188,10 @@ function startClock() {
   setInterval(tick, 15000);
 }
 
-function setDefaultScheduledDate() {
+function setDefaultFormDates() {
   const today = toIsoDateString(new Date());
-  document.getElementById('formScheduledDate').value = today;
+  document.getElementById('formAssessmentDate').value = today;
+  document.getElementById('formRepairDate').value = today;
 }
 
 function initPropertyControls() {
@@ -154,20 +203,32 @@ function initPropertyControls() {
   });
 }
 
+function getNextJoNumber() {
+  let maxNum = 0;
+  jobOrders.forEach(j => {
+    const match = String(j.joNumber || '').match(/JO-(\d+)/i);
+    if (match) {
+      const n = parseInt(match[1], 10);
+      if (n > maxNum) maxNum = n;
+    }
+  });
+  const nextNum = Math.max(maxNum + 1, jobOrders.length + 1);
+  return 'JO-' + String(nextNum).padStart(4, '0');
+}
+
 function updateNextJoPreview() {
-  const nextNum = jobOrders.length + 1;
-  document.getElementById('joNumberPreview').textContent =
-    'JO-' + String(nextNum).padStart(4, '0');
+  document.getElementById('joNumberPreview').textContent = getNextJoNumber();
 }
 
 function updateKnownUnitsDatalist() {
   const datalist = document.getElementById('knownUnitsList');
   datalist.innerHTML = '';
+  const propVal = normalizePropertyName(document.getElementById('formProperty').value);
   const uniqueUnits = [
     ...new Set(
       jobOrders
-        .filter(j => j.property === document.getElementById('formProperty').value)
-        .map(j => j.unit.trim().toUpperCase())
+        .filter(j => normalizePropertyName(j.property) === propVal && j.unit)
+        .map(j => String(j.unit).trim().toUpperCase())
     )
   ];
   uniqueUnits.forEach(u => {
@@ -178,25 +239,29 @@ function updateKnownUnitsDatalist() {
 }
 
 // =========================================================================
-// RIBBON & VIEW SWITCHING (TABLE vs CUSTOM CALENDAR)
+// RIBBON & VIEW SWITCHING (ALWAYS KEEPING PROPERTY TABS VISIBLE)
 // =========================================================================
 function switchRibbonTab(tabName) {
   ['home', 'calendar', 'history', 'cloud'].forEach(name => {
     const btn = document.getElementById(`ribTab-${name}`);
     const panel = document.getElementById(`ribbonPanel-${name}`);
+    if (!btn || !panel) return;
     if (name === tabName) {
-      btn.classList.add('border-[#156534]', 'text-[#156534]', 'font-semibold');
+      btn.classList.add('border-[#0284c7]', 'text-[#0284c7]', 'font-semibold');
       btn.classList.remove('border-transparent');
       panel.classList.remove('hidden');
     } else {
-      btn.classList.remove('border-[#156534]', 'text-[#156534]', 'font-semibold');
+      btn.classList.remove('border-[#0284c7]', 'text-[#0284c7]', 'font-semibold');
       btn.classList.add('border-transparent');
       panel.classList.add('hidden');
     }
   });
 
+  renderPropertyTabs();
   if (tabName === 'calendar') {
     setMainView('calendar', false);
+  } else if (tabName === 'home') {
+    setMainView('table', false);
   }
 }
 
@@ -208,13 +273,15 @@ function setMainView(viewName, syncRibbon = true) {
   const tableBtn = document.getElementById('viewBtn-table');
   const calBtn = document.getElementById('viewBtn-calendar');
 
+  renderPropertyTabs();
+
   if (viewName === 'calendar') {
     tableContainer.classList.add('hidden');
     calendarContainer.classList.remove('hidden');
 
-    calBtn.classList.add('bg-white', 'text-[#156534]', 'font-bold', 'shadow-2xs');
+    calBtn.classList.add('bg-white', 'text-[#0284c7]', 'font-bold', 'shadow-2xs');
     calBtn.classList.remove('text-slate-600', 'font-semibold');
-    tableBtn.classList.remove('bg-white', 'text-slate-800', 'font-bold', 'shadow-2xs');
+    tableBtn.classList.remove('bg-white', 'text-slate-900', 'font-bold', 'shadow-2xs');
     tableBtn.classList.add('text-slate-600', 'font-semibold');
 
     if (syncRibbon) {
@@ -225,9 +292,9 @@ function setMainView(viewName, syncRibbon = true) {
     calendarContainer.classList.add('hidden');
     tableContainer.classList.remove('hidden');
 
-    tableBtn.classList.add('bg-white', 'text-slate-800', 'font-bold', 'shadow-2xs');
+    tableBtn.classList.add('bg-white', 'text-slate-900', 'font-bold', 'shadow-2xs');
     tableBtn.classList.remove('text-slate-600', 'font-semibold');
-    calBtn.classList.remove('bg-white', 'text-[#156534]', 'font-bold', 'shadow-2xs');
+    calBtn.classList.remove('bg-white', 'text-[#0284c7]', 'font-bold', 'shadow-2xs');
     calBtn.classList.add('text-slate-600', 'font-semibold');
 
     renderTable();
@@ -235,6 +302,7 @@ function setMainView(viewName, syncRibbon = true) {
 }
 
 function refreshActiveView() {
+  renderPropertyTabs();
   if (activeMainView === 'calendar') {
     renderCalendar();
   } else {
@@ -268,27 +336,24 @@ function syncCalendarScope(val) {
 }
 
 function selectDateForNewJobOrder(isoDate) {
-  const dateInput = document.getElementById('formScheduledDate');
+  const repairInput = document.getElementById('formRepairDate');
   const unitInput = document.getElementById('formUnit');
-  if (dateInput) {
-    dateInput.value = isoDate;
-  }
-  if (unitInput) {
-    unitInput.focus();
-  }
+  if (repairInput) repairInput.value = isoDate;
+  if (unitInput) unitInput.focus();
   showToast(`Scheduled date set to ${formatShortDate(isoDate)}`);
 }
 
 function normalizeToIsoDate(dateStr) {
   if (!dateStr) return '';
   const s = String(dateStr).trim();
+  if (!s || s === '—' || s.includes('1899')) return '';
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
   if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) {
     const [dd, mm, yyyy] = s.split('/');
     return `${yyyy}-${mm}-${dd}`;
   }
   const d = new Date(s);
-  if (!isNaN(d.getTime())) {
+  if (!isNaN(d.getTime()) && d.getFullYear() > 1900) {
     return toIsoDateString(d);
   }
   return '';
@@ -325,7 +390,7 @@ function renderCalendar() {
   const baseOrders =
     scope === 'ALL'
       ? jobOrders
-      : jobOrders.filter(j => j.property === activePropertyTab);
+      : jobOrders.filter(j => normalizePropertyName(j.property) === activePropertyTab);
 
   updateCounters(baseOrders);
 
@@ -334,19 +399,20 @@ function renderCalendar() {
     const matchesStatus = statusFilter === 'ALL' || item.status === statusFilter;
     const matchesSearch =
       !search ||
-      item.joNumber.toLowerCase().includes(search) ||
-      item.unit.toLowerCase().includes(search) ||
-      item.taskType.toLowerCase().includes(search) ||
-      item.description.toLowerCase().includes(search) ||
+      String(item.joNumber || '').toLowerCase().includes(search) ||
+      String(item.unit || '').toLowerCase().includes(search) ||
+      (item.tenantName && item.tenantName.toLowerCase().includes(search)) ||
+      (item.contactNumber && item.contactNumber.toLowerCase().includes(search)) ||
+      String(item.taskType || '').toLowerCase().includes(search) ||
+      String(item.description || '').toLowerCase().includes(search) ||
       (item.fixLog && item.fixLog.toLowerCase().includes(search)) ||
-      item.technician.toLowerCase().includes(search);
+      String(item.technician || '').toLowerCase().includes(search);
     return matchesTask && matchesStatus && matchesSearch;
   });
 
-  // Group filtered orders by YYYY-MM-DD
   const ordersByDate = {};
   filteredOrders.forEach(item => {
-    const iso = normalizeToIsoDate(item.scheduledDate);
+    const iso = normalizeToIsoDate(item.repairDate || item.scheduledDate);
     if (!iso) return;
     if (!ordersByDate[iso]) ordersByDate[iso] = [];
     ordersByDate[iso].push(item);
@@ -407,7 +473,7 @@ function renderCalendar() {
         <div>
           <div class="flex items-center justify-between mb-1 px-0.5">
             <span class="text-[11px] ${dayBadgeClass}">${cellDate.getDate()}</span>
-            <button type="button" onclick="selectDateForNewJobOrder('${iso}')" title="Schedule Job Order on ${formatShortDate(iso)}" class="opacity-0 group-hover:opacity-100 text-[10px] font-semibold text-[#156534] hover:bg-emerald-100 px-1.5 py-0.5 rounded transition cursor-pointer">
+            <button type="button" onclick="selectDateForNewJobOrder('${iso}')" title="Set Scheduled Date on ${formatShortDate(iso)}" class="opacity-0 group-hover:opacity-100 text-[10px] font-semibold text-[#156534] hover:bg-emerald-100 px-1.5 py-0.5 rounded transition cursor-pointer">
               + Add
             </button>
           </div>
@@ -423,7 +489,7 @@ function renderCalendar() {
 
   const scopeText = scope === 'ALL' ? 'All Properties' : activePropertyTab;
   document.getElementById('footerRecordSummary').textContent =
-    `${monthLabel}: ${monthJobCount} scheduled job order${monthJobCount === 1 ? '' : 's'} (${scopeText})`;
+    `${monthLabel}: ${monthJobCount} repair job order${monthJobCount === 1 ? '' : 's'} (${scopeText})`;
   document.getElementById('footerTotalCost').textContent =
     `Month Scheduled Cost: ₱${monthTotalCost.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
@@ -438,14 +504,15 @@ function renderCalendarEventChip(job, showProperty) {
   };
   const cls = statusStyles[job.status] || statusStyles['Pending'];
   const prefix = showProperty ? `${escapeHtml(job.property)} • ` : '';
+  const tenantPart = job.tenantName ? ` (${escapeHtml(job.tenantName)})` : '';
 
   return `
-    <button type="button" onclick="openUpdateModal('${escapeAttr(job.id)}')" title="${escapeAttr(`${job.joNumber} | ${job.property} Unit ${job.unit} | ${job.taskType} (${job.status}) — ${job.description}`)}" class="w-full text-left px-1.5 py-1 rounded border text-[10px] leading-tight transition cursor-pointer block ${cls}">
+    <button type="button" onclick="openUpdateModal('${escapeAttr(job.id)}')" title="${escapeAttr(`${job.joNumber} | ${job.property} Unit ${job.unit} | Tenant: ${job.tenantName || '—'} | ${job.taskType} (${job.status})`)}" class="w-full text-left px-1.5 py-1 rounded border text-[10px] leading-tight transition cursor-pointer block ${cls}">
       <div class="font-bold truncate">
-        ${prefix}Unit ${escapeHtml(job.unit)} • ${escapeHtml(job.taskType)}
+        ${prefix}Unit ${escapeHtml(job.unit)}${tenantPart}
       </div>
       <div class="truncate opacity-80">
-        ${escapeHtml(job.joNumber)}: ${escapeHtml(job.description)}
+        ${escapeHtml(job.joNumber)} • ${escapeHtml(job.taskType)}: ${escapeHtml(job.description)}
       </div>
     </button>
   `;
@@ -471,12 +538,12 @@ async function exportToDrive() {
   const originalHtml = btn.innerHTML;
   btn.disabled = true;
   btn.innerHTML = `
-    <svg class="w-5 h-5 text-indigo-600 mb-0.5 animate-spin" fill="none" viewBox="0 0 24 24">
+    <svg class="w-4 h-4 text-indigo-600 animate-spin mb-0.5" fill="none" viewBox="0 0 24 24">
       <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
       <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
     </svg>
-    <span class="text-[11px] font-medium text-indigo-700">Exporting...</span>
-    <span class="text-[9px] text-slate-400 leading-none mt-0.5">Cloud</span>
+    <span class="text-[11px] font-semibold leading-tight">Exporting...</span>
+    <span class="text-[9px] text-slate-400 leading-tight">Cloud</span>
   `;
 
   try {
@@ -519,7 +586,7 @@ async function exportToDrive() {
 // FORM LOGIC
 // =========================================================================
 function syncSidebarPropertyToTab(prop) {
-  activePropertyTab = prop;
+  activePropertyTab = normalizePropertyName(prop);
   renderPropertyTabs();
   refreshActiveView();
   updateKnownUnitsDatalist();
@@ -527,7 +594,7 @@ function syncSidebarPropertyToTab(prop) {
 }
 
 function updateUnitHistoryBadge() {
-  const prop = document.getElementById('formProperty').value;
+  const prop = normalizePropertyName(document.getElementById('formProperty').value);
   const unit = document.getElementById('formUnit').value.trim().toUpperCase();
   const banner = document.getElementById('unitHistoryBanner');
   const text = document.getElementById('unitHistoryBannerText');
@@ -539,7 +606,7 @@ function updateUnitHistoryBadge() {
   }
 
   const matches = jobOrders.filter(
-    j => j.property === prop && j.unit.trim().toUpperCase() === unit
+    j => normalizePropertyName(j.property) === prop && String(j.unit || '').trim().toUpperCase() === unit
   );
 
   if (matches.length > 0) {
@@ -555,19 +622,22 @@ function updateUnitHistoryBadge() {
 async function handleCreateJobOrder(e) {
   e.preventDefault();
 
-  const property = document.getElementById('formProperty').value;
+  const property = normalizePropertyName(document.getElementById('formProperty').value);
   const unit = document.getElementById('formUnit').value.trim().toUpperCase();
+  const tenantName = document.getElementById('formTenantName').value.trim();
+  const contactNumber = document.getElementById('formContactNumber').value.trim();
   const taskType = document.getElementById('formTaskType').value;
   const priority = document.getElementById('formPriority').value;
-  const scheduledDate = document.getElementById('formScheduledDate').value;
+  const assessmentDate = document.getElementById('formAssessmentDate').value;
+  const repairDate = document.getElementById('formRepairDate').value;
   const description = document.getElementById('formDescription').value.trim();
   const fixLog = document.getElementById('formFixLog').value.trim();
-  const requestedBy = document.getElementById('formRequestedBy').value.trim() || 'Admin';
+  const requestedBy = document.getElementById('formRequestedBy').value.trim() || tenantName || 'Admin';
   const technician = document.getElementById('formTechnician').value.trim() || 'Unassigned';
   const cost = parseFloat(document.getElementById('formCost').value) || 0;
 
   const status = 'Pending';
-  const joNumber = 'JO-' + String(jobOrders.length + 1).padStart(4, '0');
+  const joNumber = getNextJoNumber();
   const nowIso = new Date().toISOString();
 
   const historyEntries = [
@@ -588,14 +658,18 @@ async function handleCreateJobOrder(e) {
     });
   }
 
-  const newOrder = {
+  const newOrder = sanitizeRecord({
     id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
     joNumber,
     property,
     unit,
+    tenantName,
+    contactNumber,
     taskType,
     priority,
-    scheduledDate,
+    assessmentDate,
+    repairDate,
+    scheduledDate: repairDate,
     description,
     fixLog,
     requestedBy,
@@ -606,15 +680,14 @@ async function handleCreateJobOrder(e) {
     createdAt: nowIso,
     completedDate: '',
     history: historyEntries
-  };
+  });
 
   jobOrders.unshift(newOrder);
   saveToStorage();
 
-  // Focus calendar month to the newly scheduled date if currently on Calendar view
-  const parsedSched = normalizeToIsoDate(scheduledDate);
-  if (parsedSched) {
-    const [y, m] = parsedSched.split('-').map(Number);
+  const parsedRepair = normalizeToIsoDate(repairDate);
+  if (parsedRepair) {
+    const [y, m] = parsedRepair.split('-').map(Number);
     calendarCursorDate = new Date(y, m - 1, 1);
   }
 
@@ -633,12 +706,12 @@ async function handleCreateJobOrder(e) {
 }
 
 function resetJobOrderForm(keepProperty) {
-  const currentProp = keepProperty || document.getElementById('formProperty').value;
+  const currentProp = normalizePropertyName(keepProperty || document.getElementById('formProperty').value);
   document.getElementById('jobOrderForm').reset();
   document.getElementById('formProperty').value = currentProp;
   document.getElementById('formPriority').value = 'Normal';
   document.getElementById('formCost').value = 0;
-  setDefaultScheduledDate();
+  setDefaultFormDates();
   updateUnitHistoryBadge();
 }
 
@@ -647,10 +720,11 @@ function resetJobOrderForm(keepProperty) {
 // =========================================================================
 function renderPropertyTabs() {
   const container = document.getElementById('propertyTabsContainer');
+  if (!container) return;
   container.innerHTML = '';
 
   PROPERTIES.forEach(prop => {
-    const count = jobOrders.filter(j => j.property === prop).length;
+    const count = jobOrders.filter(j => normalizePropertyName(j.property) === prop).length;
     const isActive = activePropertyTab === prop;
 
     const btn = document.createElement('button');
@@ -664,12 +738,12 @@ function renderPropertyTabs() {
     };
 
     btn.className = isActive
-      ? 'px-3 py-1.5 rounded-lg text-xs font-bold bg-[#e0f2fe] text-[#0369a1] border border-sky-200 transition shrink-0 flex items-center gap-1.5 cursor-pointer'
-      : 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200/70 transition shrink-0 flex items-center gap-1.5 cursor-pointer';
+      ? 'px-3 py-1 rounded-md text-xs font-bold bg-[#e0f2fe] text-[#0369a1] border border-sky-200 transition shrink-0 flex items-center gap-1.5 cursor-pointer'
+      : 'px-3 py-1 rounded-md text-xs font-semibold bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 transition shrink-0 flex items-center gap-1.5 cursor-pointer';
 
     btn.innerHTML = `
-      <span>${prop}</span>
-      ${count > 0 ? `<span class="text-[10px] px-1.5 py-0.2 rounded-full ${isActive ? 'bg-sky-600 text-white' : 'bg-slate-300/70 text-slate-700'}">${count}</span>` : ''}
+      <span>${escapeHtml(prop)}</span>
+      ${count > 0 ? `<span class="text-[10px] px-1.5 py-0.2 rounded-full ${isActive ? 'bg-sky-600 text-white' : 'bg-slate-200 text-slate-700'}">${count}</span>` : ''}
     `;
     container.appendChild(btn);
   });
@@ -684,7 +758,7 @@ function renderTable() {
   const taskFilter = document.getElementById('filterTaskType').value;
   const statusFilter = document.getElementById('filterStatus').value;
 
-  const propertyOrders = jobOrders.filter(j => j.property === activePropertyTab);
+  const propertyOrders = jobOrders.filter(j => normalizePropertyName(j.property) === activePropertyTab);
   updateCounters(propertyOrders);
 
   const filtered = propertyOrders.filter(item => {
@@ -692,12 +766,14 @@ function renderTable() {
     const matchesStatus = statusFilter === 'ALL' || item.status === statusFilter;
     const matchesSearch =
       !search ||
-      item.joNumber.toLowerCase().includes(search) ||
-      item.unit.toLowerCase().includes(search) ||
-      item.taskType.toLowerCase().includes(search) ||
-      item.description.toLowerCase().includes(search) ||
+      String(item.joNumber || '').toLowerCase().includes(search) ||
+      String(item.unit || '').toLowerCase().includes(search) ||
+      (item.tenantName && item.tenantName.toLowerCase().includes(search)) ||
+      (item.contactNumber && item.contactNumber.toLowerCase().includes(search)) ||
+      String(item.taskType || '').toLowerCase().includes(search) ||
+      String(item.description || '').toLowerCase().includes(search) ||
       (item.fixLog && item.fixLog.toLowerCase().includes(search)) ||
-      item.technician.toLowerCase().includes(search);
+      String(item.technician || '').toLowerCase().includes(search);
 
     return matchesTask && matchesStatus && matchesSearch;
   });
@@ -716,55 +792,62 @@ function renderTable() {
   filtered.forEach(item => {
     totalCost += Number(item.cost) || 0;
 
+    const repairVal = item.repairDate || item.scheduledDate;
     const tr = document.createElement('tr');
     tr.className = 'hover:bg-slate-50/90 transition align-top';
 
     tr.innerHTML = `
-      <td class="py-3 px-3.5 font-mono font-semibold text-slate-800 whitespace-nowrap">
+      <td class="py-2.5 px-3 font-mono font-semibold text-slate-800 whitespace-nowrap">
         ${escapeHtml(item.joNumber)}
       </td>
-      <td class="py-3 px-3 whitespace-nowrap">
-        <button onclick="openUnitHistoryModal('${escapeAttr(item.unit)}', '${escapeAttr(item.property)}')" title="View Unit Fix History" class="inline-flex items-center gap-1 font-bold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 rounded-md transition cursor-pointer">
+      <td class="py-2.5 px-2.5 whitespace-nowrap">
+        <button onclick="openUnitHistoryModal('${escapeAttr(item.unit)}', '${escapeAttr(item.property)}')" title="View Unit Fix History" class="inline-flex items-center gap-1 font-bold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 px-2 py-1 rounded-md transition cursor-pointer">
           <span>${escapeHtml(item.unit)}</span>
           <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
           </svg>
         </button>
       </td>
-      <td class="py-3 px-3 font-medium text-slate-800 whitespace-nowrap">
+      <td class="py-2.5 px-3 whitespace-nowrap">
+        <div class="font-semibold text-slate-800">${escapeHtml(item.tenantName || '—')}</div>
+        <div class="text-[11px] text-slate-500 font-mono">${escapeHtml(item.contactNumber || '—')}</div>
+      </td>
+      <td class="py-2.5 px-3 font-medium text-slate-800 whitespace-nowrap">
         ${escapeHtml(item.taskType)}
       </td>
-      <td class="py-3 px-3 whitespace-nowrap">
+      <td class="py-2.5 px-2.5 whitespace-nowrap">
         ${renderPriorityBadge(item.priority)}
       </td>
-      <td class="py-3 px-3 whitespace-nowrap text-slate-600">
-        ${formatShortDate(item.scheduledDate)}
+      <td class="py-2.5 px-2.5 whitespace-nowrap text-slate-600 font-mono text-[11px]">
+        ${formatShortDate(item.assessmentDate)}
       </td>
-      <td class="py-3 px-3 max-w-xs">
-        <div class="text-slate-800 font-medium">${escapeHtml(item.description)}</div>
+      <td class="py-2.5 px-2.5 whitespace-nowrap text-slate-700 font-medium font-mono text-[11px]">
+        ${formatShortDate(repairVal)}
+      </td>
+      <td class="py-2.5 px-3 min-w-[210px] max-w-[260px]">
+        <div class="text-slate-800 font-medium leading-snug">${escapeHtml(item.description || '—')}</div>
         ${
           item.fixLog
-            ? `<div class="mt-1.5 text-[11px] bg-emerald-50 border border-emerald-200/80 text-emerald-900 rounded-lg px-2.5 py-1.5">
-                <span class="font-bold uppercase text-[10px] tracking-wide text-emerald-700 block">Fix / Change Log:</span>
-                ${escapeHtml(item.fixLog)}
+            ? `<div class="mt-1.5 text-[11px] bg-emerald-50 border border-emerald-200/80 text-emerald-900 rounded-md px-2 py-1 leading-snug">
+                <span class="font-bold text-[10px] text-emerald-700 mr-1">Fix Log:</span>${escapeHtml(item.fixLog)}
                </div>`
             : `<div class="mt-1 text-[11px] text-slate-400 italic">No fix log recorded yet</div>`
         }
       </td>
-      <td class="py-3 px-3 whitespace-nowrap font-semibold text-slate-800">
+      <td class="py-2.5 px-2.5 whitespace-nowrap font-semibold text-slate-800">
         ₱${Number(item.cost).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
       </td>
-      <td class="py-3 px-3 whitespace-nowrap text-slate-600">
+      <td class="py-2.5 px-2.5 whitespace-nowrap text-slate-600">
         <div>${escapeHtml(item.technician)}</div>
         <div class="text-[10px] text-slate-400">Req: ${escapeHtml(item.requestedBy)}</div>
       </td>
-      <td class="py-3 px-3 whitespace-nowrap">
+      <td class="py-2.5 px-2.5 whitespace-nowrap">
         ${renderStatusBadge(item.status)}
       </td>
-      <td class="py-3 px-3 whitespace-nowrap text-slate-600 font-mono text-[11px]">
+      <td class="py-2.5 px-2.5 whitespace-nowrap text-slate-600 font-mono text-[11px]">
         ${item.dateSent ? escapeHtml(formatShortDate(item.dateSent)) : '—'}
       </td>
-      <td class="py-3 px-3.5 whitespace-nowrap text-right no-print">
+      <td class="py-2.5 px-3 whitespace-nowrap text-right no-print">
         <div class="inline-flex items-center gap-1">
           <button onclick="regenerateJobOrderSlip('${escapeAttr(item.id)}')" title="Regenerate Job Order Form" class="px-2 py-1 rounded bg-[#64748b] hover:bg-[#475569] text-white font-semibold text-[11px] transition cursor-pointer">
             Regenerate
@@ -775,7 +858,7 @@ function renderTable() {
           <button onclick="markJobOrderSent('${escapeAttr(item.id)}')" title="Mark Job Order as Sent" class="px-2 py-1 rounded bg-[#16a34a] hover:bg-[#15803d] text-white font-semibold text-[11px] transition cursor-pointer">
             Sent
           </button>
-          <button onclick="openUpdateModal('${escapeAttr(item.id)}')" title="Edit Job Order & Log Fix" class="px-2 py-1 rounded bg-[#2563eb] hover:bg-[#1d4ed8] text-white font-semibold text-[11px] transition cursor-pointer">
+          <button onclick="openUpdateModal('${escapeAttr(item.id)}')" title="Edit Job Order & Log Fix" class="px-2 py-1 rounded bg-[#0284c7] hover:bg-[#0369a1] text-white font-semibold text-[11px] transition cursor-pointer">
             Edit
           </button>
           <button onclick="deleteJobOrder('${escapeAttr(item.id)}')" title="Delete Record" class="px-2 py-1 rounded bg-[#dc2626] hover:bg-[#b91c1c] text-white font-semibold text-[11px] transition cursor-pointer">
@@ -794,10 +877,10 @@ function renderTable() {
 }
 
 function updateCounters(orders) {
-  const pending = orders.filter(j => j.status === 'Pending').length;
-  const inProgress = orders.filter(j => j.status === 'In Progress').length;
-  const sent = orders.filter(j => j.status === 'Sent').length;
-  const completed = orders.filter(j => j.status === 'Completed').length;
+  const pending = orders.filter(j => sanitizeStatus(j.status) === 'Pending').length;
+  const inProgress = orders.filter(j => sanitizeStatus(j.status) === 'In Progress').length;
+  const sent = orders.filter(j => sanitizeStatus(j.status) === 'Sent').length;
+  const completed = orders.filter(j => sanitizeStatus(j.status) === 'Completed').length;
 
   document.getElementById('countPending').textContent = `${pending} Pending`;
   document.getElementById('countInProgress').textContent = `${inProgress} In Progress`;
@@ -816,6 +899,7 @@ function renderPriorityBadge(priority) {
 }
 
 function renderStatusBadge(status) {
+  const normalized = sanitizeStatus(status);
   const map = {
     'Pending': 'bg-amber-100 text-amber-800',
     'In Progress': 'bg-sky-100 text-sky-800',
@@ -823,11 +907,11 @@ function renderStatusBadge(status) {
     'Completed': 'bg-emerald-100 text-emerald-800',
     'Cancelled': 'bg-slate-200 text-slate-600'
   };
-  return `<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold ${map[status] || 'bg-slate-100 text-slate-700'}">${escapeHtml(status)}</span>`;
+  return `<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold ${map[normalized] || 'bg-slate-100 text-slate-700'}">${escapeHtml(normalized)}</span>`;
 }
 
 // =========================================================================
-// ROW ACTION 1: REGENERATE JOB ORDER SLIP (FORM LETTER PREVIEW)
+// ROW ACTION 1: REGENERATE JOB ORDER SLIP
 // =========================================================================
 function regenerateJobOrderSlip(id) {
   const item = jobOrders.find(j => j.id === id);
@@ -843,6 +927,8 @@ function regenerateJobOrderSlip(id) {
   });
   saveToStorage();
 
+  const repairVal = item.repairDate || item.scheduledDate;
+
   document.getElementById('slipModalTitle').textContent =
     `${item.joNumber} — ${item.property} Unit ${item.unit}`;
 
@@ -852,18 +938,22 @@ function regenerateJobOrderSlip(id) {
       <div class="mb-4 text-center">
         <img src="img/1.png" alt="Eve's Residences Header" onerror="this.style.display='none'" class="mx-auto max-h-20 object-contain mb-2" />
         <div class="text-base font-bold tracking-wide text-slate-900">EVE'S RESIDENCES — ${escapeHtml(item.property)}</div>
-        <div class="text-xs font-semibold text-slate-600">MAINTENANCE JOB ORDER & UNIT SERVICE LOG</div>
+        <div class="text-xs font-semibold text-slate-600">MAINTENANCE JOB ORDER &amp; UNIT SERVICE LOG</div>
       </div>
 
       <div class="grid grid-cols-2 gap-y-2 gap-x-6 py-3 border-y border-slate-300 text-xs mb-4">
         <div>Control No.: <strong>${escapeHtml(item.joNumber)}</strong></div>
-        <div>Scheduled Date: <strong>${escapeHtml(formatShortDate(item.scheduledDate))}</strong></div>
+        <div>Current Status: <strong>${escapeHtml(item.status)}</strong></div>
         <div>Property / Branch: <strong>${escapeHtml(item.property)}</strong></div>
         <div>Unit No.: <strong>${escapeHtml(item.unit)}</strong></div>
+        <div>Tenant's Name: <strong>${escapeHtml(item.tenantName || '—')}</strong></div>
+        <div>Contact Number: <strong>${escapeHtml(item.contactNumber || '—')}</strong></div>
+        <div>Assessment Date: <strong>${escapeHtml(formatShortDate(item.assessmentDate))}</strong></div>
+        <div>Scheduled Date: <strong>${escapeHtml(formatShortDate(repairVal))}</strong></div>
         <div>Task Category: <strong>${escapeHtml(item.taskType)}</strong></div>
         <div>Priority Level: <strong>${escapeHtml(item.priority)}</strong></div>
         <div>Estimated Cost: <strong>₱${Number(item.cost).toLocaleString('en-PH', { minimumFractionDigits: 2 })}</strong></div>
-        <div>Current Status: <strong>${escapeHtml(item.status)}</strong></div>
+        <div>Technician: <strong>${escapeHtml(item.technician)}</strong></div>
       </div>
 
       <div class="mb-4">
@@ -943,9 +1033,11 @@ function downloadJobOrderImage(id) {
   const canvas = document.getElementById('joExportCanvas');
   const ctx = canvas.getContext('2d');
   const W = 1000;
-  const H = 1280;
+  const H = 1340;
   canvas.width = W;
   canvas.height = H;
+
+  const repairVal = item.repairDate || item.scheduledDate;
 
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, W, H);
@@ -969,34 +1061,37 @@ function downloadJobOrderImage(id) {
   ctx.fillText(item.joNumber, W - 72, 98);
   ctx.textAlign = 'left';
 
-  let y = 195;
+  let y = 190;
   const drawField = (label, value, xPos, yPos) => {
     ctx.fillStyle = '#64748b';
-    ctx.font = '600 14px Inter, Arial, sans-serif';
+    ctx.font = '600 13px Inter, Arial, sans-serif';
     ctx.fillText(label.toUpperCase(), xPos, yPos);
     ctx.fillStyle = '#0f172a';
-    ctx.font = 'bold 20px Inter, Arial, sans-serif';
-    ctx.fillText(String(value || '—'), xPos, yPos + 26);
+    ctx.font = 'bold 19px Inter, Arial, sans-serif';
+    ctx.fillText(String(value || '—'), xPos, yPos + 24);
   };
 
   drawField('Property', item.property, 72, y);
   drawField('Unit Number', item.unit, 520, y);
-  y += 75;
+  y += 68;
+  drawField("Tenant's Name", item.tenantName || '—', 72, y);
+  drawField('Contact Number', item.contactNumber || '—', 520, y);
+  y += 68;
+  drawField('Assessment Date', formatShortDate(item.assessmentDate), 72, y);
+  drawField('Scheduled Date', formatShortDate(repairVal), 520, y);
+  y += 68;
   drawField('Task Type', item.taskType, 72, y);
   drawField('Priority', item.priority, 520, y);
-  y += 75;
-  drawField('Scheduled Date', formatShortDate(item.scheduledDate), 72, y);
+  y += 68;
   drawField(
     'Estimated Cost',
     `PHP ${Number(item.cost).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`,
-    520,
+    72,
     y
   );
-  y += 75;
-  drawField('Status', item.status, 72, y);
-  drawField('Date Sent', item.dateSent ? formatShortDate(item.dateSent) : 'Not yet sent', 520, y);
+  drawField('Status', item.status, 520, y);
 
-  y += 55;
+  y += 52;
   ctx.strokeStyle = '#e2e8f0';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -1004,41 +1099,41 @@ function downloadJobOrderImage(id) {
   ctx.lineTo(W - 72, y);
   ctx.stroke();
 
-  y += 38;
+  y += 34;
   ctx.fillStyle = '#475569';
   ctx.font = 'bold 15px Inter, Arial, sans-serif';
   ctx.fillText('REPORTED ISSUE / SCOPE OF WORK', 72, y);
   y += 14;
   ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(72, y, W - 144, 175);
+  ctx.fillRect(72, y, W - 144, 160);
   ctx.strokeStyle = '#cbd5e1';
-  ctx.strokeRect(72, y, W - 144, 175);
+  ctx.strokeRect(72, y, W - 144, 160);
   ctx.fillStyle = '#0f172a';
   ctx.font = '500 18px Inter, Arial, sans-serif';
-  wrapCanvasText(ctx, item.description || '—', 94, y + 36, W - 188, 28, 5);
+  wrapCanvasText(ctx, item.description || '—', 94, y + 34, W - 188, 27, 5);
 
-  y += 215;
+  y += 196;
   ctx.fillStyle = '#156534';
   ctx.font = 'bold 15px Inter, Arial, sans-serif';
   ctx.fillText('WHAT WAS CHANGED / FIXED IN UNIT (UNIT HISTORY LOG)', 72, y);
   y += 14;
   ctx.fillStyle = '#ecfdf5';
-  ctx.fillRect(72, y, W - 144, 210);
+  ctx.fillRect(72, y, W - 144, 185);
   ctx.strokeStyle = '#a7f3d0';
-  ctx.strokeRect(72, y, W - 144, 210);
+  ctx.strokeRect(72, y, W - 144, 185);
   ctx.fillStyle = '#064e3b';
   ctx.font = '600 18px Inter, Arial, sans-serif';
   wrapCanvasText(
     ctx,
     item.fixLog || 'Pending technician fix entry',
     94,
-    y + 36,
+    y + 34,
     W - 188,
-    28,
+    27,
     6
   );
 
-  y += 285;
+  y += 250;
   ctx.fillStyle = '#0f172a';
   ctx.font = 'bold 17px Inter, Arial, sans-serif';
   ctx.fillText(item.requestedBy || 'Admin', 72, y);
@@ -1054,7 +1149,7 @@ function downloadJobOrderImage(id) {
   const dataUrl = canvas.toDataURL('image/png');
   const a = document.createElement('a');
   a.href = dataUrl;
-  a.download = `${item.joNumber}_${item.property.replace(/\s+/g, '_')}_Unit_${item.unit}.png`;
+  a.download = `${item.joNumber}_${item.property.replace(/[^A-Za-z0-9]+/g, '_')}_Unit_${item.unit}.png`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -1084,14 +1179,14 @@ function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight, maxLines) {
 }
 
 // =========================================================================
-// ROW ACTION 3: SENT (MARK JOB ORDER AS SENT & RECORD DATE SENT)
+// ROW ACTION 3: SENT
 // =========================================================================
 async function markJobOrderSent(id) {
   const idx = jobOrders.findIndex(j => j.id === id);
   if (idx === -1) return;
 
   const item = jobOrders[idx];
-  const todayIsoDate = new Date().toISOString().split('T')[0];
+  const todayIsoDate = toIsoDateString(new Date());
   const nowIso = new Date().toISOString();
 
   item.status = 'Sent';
@@ -1118,27 +1213,31 @@ async function markJobOrderSent(id) {
 }
 
 // =========================================================================
-// ROW ACTION 4: EDIT (UPDATE MODAL — LOG FIXES / STATUS / SCHEDULED DATE)
+// ROW ACTION 4: EDIT
 // =========================================================================
 function openUpdateModal(id) {
   const item = jobOrders.find(j => j.id === id);
   if (!item) return;
 
+  const repairVal = item.repairDate || item.scheduledDate;
+
   document.getElementById('editJoId').value = item.id;
   document.getElementById('modalUpdateTitle').textContent =
     `${item.joNumber} — ${item.property} Unit ${item.unit}`;
   document.getElementById('modalUpdateSubtitle').textContent =
-    `${item.taskType} • Scheduled: ${formatShortDate(item.scheduledDate)}`;
+    `${item.taskType} • Scheduled Date: ${formatShortDate(repairVal)}`;
 
   document.getElementById('editUnit').value = item.unit;
   document.getElementById('editTaskType').value = item.taskType;
-  document.getElementById('editStatus').value = item.status;
-  document.getElementById('editScheduledDate').value =
-    normalizeToIsoDate(item.scheduledDate) || toIsoDateString(new Date());
+  document.getElementById('editTenantName').value = item.tenantName || '';
+  document.getElementById('editContactNumber').value = item.contactNumber || '';
+  document.getElementById('editAssessmentDate').value =
+    normalizeToIsoDate(item.assessmentDate) || '';
+  document.getElementById('editRepairDate').value =
+    normalizeToIsoDate(repairVal) || toIsoDateString(new Date());
+  document.getElementById('editStatus').value = sanitizeStatus(item.status);
   document.getElementById('editCost').value = item.cost;
   document.getElementById('editTechnician').value = item.technician;
-  document.getElementById('editCompletedDate').value =
-    normalizeToIsoDate(item.completedDate) || toIsoDateString(new Date());
   document.getElementById('editDescription').value = item.description || '';
   document.getElementById('editFixLog').value = item.fixLog || '';
 
@@ -1158,11 +1257,13 @@ async function saveJobOrderUpdate(e) {
   const item = jobOrders[idx];
   const newUnit = document.getElementById('editUnit').value.trim().toUpperCase() || item.unit;
   const newTaskType = document.getElementById('editTaskType').value || item.taskType;
-  const newStatus = document.getElementById('editStatus').value;
-  const newScheduledDate = document.getElementById('editScheduledDate').value || item.scheduledDate;
+  const newTenantName = document.getElementById('editTenantName').value.trim();
+  const newContactNumber = document.getElementById('editContactNumber').value.trim();
+  const newAssessmentDate = document.getElementById('editAssessmentDate').value;
+  const newRepairDate = document.getElementById('editRepairDate').value || item.repairDate;
+  const newStatus = sanitizeStatus(document.getElementById('editStatus').value);
   const newCost = parseFloat(document.getElementById('editCost').value) || 0;
   const newTech = document.getElementById('editTechnician').value.trim() || 'Unassigned';
-  const newDate = document.getElementById('editCompletedDate').value;
   const newDescription = document.getElementById('editDescription').value.trim();
   const newFixLog = document.getElementById('editFixLog').value.trim();
 
@@ -1172,21 +1273,27 @@ async function saveJobOrderUpdate(e) {
   item.history.push({
     timestamp: nowIso,
     action: `Edited / Status: ${newStatus}`,
-    note: newFixLog || `Updated schedule (${formatShortDate(newScheduledDate)}) & details`,
+    note: newFixLog || `Updated scheduled date (${formatShortDate(newRepairDate)}) & details`,
     by: newTech
   });
 
   item.unit = newUnit;
   item.taskType = newTaskType;
+  item.tenantName = newTenantName;
+  item.contactNumber = newContactNumber;
+  item.assessmentDate = newAssessmentDate;
+  item.repairDate = newRepairDate;
+  item.scheduledDate = newRepairDate;
   item.status = newStatus;
-  item.scheduledDate = newScheduledDate;
   item.cost = newCost;
   item.technician = newTech;
-  item.completedDate = newDate;
   item.description = newDescription;
   item.fixLog = newFixLog;
+  if (newStatus === 'Completed' && !item.completedDate) {
+    item.completedDate = newRepairDate;
+  }
   if (newStatus === 'Sent' && !item.dateSent) {
-    item.dateSent = new Date().toISOString().split('T')[0];
+    item.dateSent = toIsoDateString(new Date());
   }
 
   saveToStorage();
@@ -1204,7 +1311,7 @@ async function saveJobOrderUpdate(e) {
 }
 
 // =========================================================================
-// ROW ACTION 5: DEL (DELETE JOB ORDER)
+// ROW ACTION 5: DEL
 // =========================================================================
 async function deleteJobOrder(id) {
   const item = jobOrders.find(j => j.id === id);
@@ -1229,7 +1336,7 @@ async function deleteJobOrder(id) {
 // UNIT HISTORY & FIX / CHANGE LOG MODAL
 // =========================================================================
 function openUnitHistoryModal(unit = '', prop = 'ALL') {
-  document.getElementById('modalHistoryProp').value = prop || 'ALL';
+  document.getElementById('modalHistoryProp').value = prop ? normalizePropertyName(prop) : 'ALL';
   document.getElementById('modalHistoryUnitSearch').value = unit || '';
   renderUnitHistoryTimeline();
   document.getElementById('unitHistoryModal').classList.remove('hidden');
@@ -1245,8 +1352,8 @@ function renderUnitHistoryTimeline() {
   const container = document.getElementById('unitHistoryTimelineContainer');
 
   const matchingOrders = jobOrders.filter(item => {
-    const propMatch = prop === 'ALL' || item.property === prop;
-    const unitMatch = !unitQuery || item.unit.toUpperCase().includes(unitQuery);
+    const propMatch = prop === 'ALL' || normalizePropertyName(item.property) === prop;
+    const unitMatch = !unitQuery || String(item.unit || '').toUpperCase().includes(unitQuery);
     return propMatch && unitMatch;
   });
 
@@ -1265,10 +1372,12 @@ function renderUnitHistoryTimeline() {
     return;
   }
 
-  container.innerHTML = matchingOrders.map(order => `
+  container.innerHTML = matchingOrders.map(order => {
+    const repairVal = order.repairDate || order.scheduledDate;
+    return `
     <div class="border border-slate-200 rounded-xl p-4 bg-slate-50/60">
       <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200/80">
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <span class="font-mono font-bold text-xs bg-slate-800 text-white px-2 py-0.5 rounded">${escapeHtml(order.joNumber)}</span>
           <span class="font-bold text-xs text-indigo-800 bg-indigo-100 px-2.5 py-0.5 rounded">${escapeHtml(order.property)} • Unit ${escapeHtml(order.unit)}</span>
           <span class="font-semibold text-xs text-slate-700">${escapeHtml(order.taskType)}</span>
@@ -1279,12 +1388,19 @@ function renderUnitHistoryTimeline() {
         </div>
       </div>
 
+      <div class="mt-2 text-[11px] text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
+        <span>Tenant: <strong>${escapeHtml(order.tenantName || '—')}</strong></span>
+        <span>Contact: <strong>${escapeHtml(order.contactNumber || '—')}</strong></span>
+        <span>Assessment: <strong>${formatShortDate(order.assessmentDate)}</strong></span>
+        <span>Scheduled: <strong>${formatShortDate(repairVal)}</strong></span>
+      </div>
+
       <div class="mt-2.5 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
         <div class="bg-white p-3 rounded-lg border border-slate-200/70">
           <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">Reported Issue</span>
           <p class="text-slate-700">${escapeHtml(order.description)}</p>
           <div class="mt-2 text-[11px] text-slate-400">
-            Scheduled: ${formatShortDate(order.scheduledDate)} • Req by: ${escapeHtml(order.requestedBy)}
+            Req by: ${escapeHtml(order.requestedBy)}
           </div>
         </div>
 
@@ -1319,7 +1435,8 @@ function renderUnitHistoryTimeline() {
           : ''
       }
     </div>
-  `).join('');
+  `;
+  }).join('');
 }
 
 // =========================================================================
@@ -1332,15 +1449,17 @@ function exportCSV() {
   }
 
   const headers = [
-    'JO Number', 'Property', 'Unit', 'Task Type', 'Priority',
-    'Scheduled Date', 'Description', 'Fix / Change Log',
-    'Cost Estimate (PHP)', 'Requested By', 'Technician', 'Status', 'Date Sent', 'Completed Date'
+    'JO Number', 'Property', 'Unit', "Tenant's Name", 'Contact Number',
+    'Task Type', 'Priority', 'Assessment Date', 'Repair Date',
+    'Description', 'Fix / Change Log', 'Cost Estimate (PHP)',
+    'Requested By', 'Technician', 'Status', 'Date Sent', 'Completed Date'
   ];
 
   const rows = jobOrders.map(j => [
-    j.joNumber, j.property, j.unit, j.taskType, j.priority,
-    formatShortDate(j.scheduledDate), j.description, j.fixLog || '',
-    j.cost, j.requestedBy, j.technician, j.status,
+    j.joNumber, j.property, j.unit, j.tenantName || '', j.contactNumber || '',
+    j.taskType, j.priority, formatShortDate(j.assessmentDate),
+    formatShortDate(j.repairDate || j.scheduledDate),
+    j.description, j.fixLog || '', j.cost, j.requestedBy, j.technician, j.status,
     j.dateSent ? formatShortDate(j.dateSent) : '',
     j.completedDate ? formatShortDate(j.completedDate) : ''
   ]);
@@ -1377,7 +1496,7 @@ function importJSONBackup(event) {
     try {
       const parsed = JSON.parse(e.target.result);
       if (!Array.isArray(parsed)) throw new Error('Invalid JSON structure');
-      jobOrders = parsed;
+      jobOrders = parsed.map((r, i) => sanitizeRecord(r, i));
       saveToStorage();
       renderPropertyTabs();
       refreshActiveView();
@@ -1432,15 +1551,26 @@ function downloadBlob(content, filename, mimeType) {
 function formatShortDate(dateStr) {
   if (!dateStr) return '—';
   const s = String(dateStr).trim();
+  if (!s || s === '—' || s.includes('1899')) return '—';
   if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s;
-  const parts = s.split('-');
-  if (parts.length !== 3) return s;
-  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  const isoMatch = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`;
+  }
+  const d = new Date(s);
+  if (!isNaN(d.getTime()) && d.getFullYear() > 1900) {
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yyyy = d.getFullYear();
+    return `${dd}/${mm}/${yyyy}`;
+  }
+  return '—';
 }
 
 function formatDateTime(iso) {
   if (!iso) return '';
   const d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso);
   return (
     d.toLocaleDateString('en-PH', { month: 'short', day: '2-digit', year: 'numeric' }) +
     ' ' +
