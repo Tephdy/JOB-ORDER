@@ -6,7 +6,7 @@ const GAS_URL_STORAGE_KEY = 'eves_residences_maintenance_gas_url';
 const TARGET_DRIVE_FOLDER_ID = '16qV9J2Nz6cYNXs4cri3_pBj4V0g6lT3N';
 
 const DEFAULT_GAS_WEB_APP_URL =
-  'https://script.google.com/macros/s/AKfycbyjGCsPLIwSBeHg5wAGYjb0Bu697rPPuHqUGwk_zw1RmPuBq0l_Ulp6lMWV5Z8rKKaQeA/exec';
+  'https://script.google.com/macros/s/AKfycbxY__gPX3sApRVniQhWRbyJBT230PkI7z0K5JWqTJsbTUkz0L-_GmBDXPIrYM1vZdSvwA/exec';
 
 const PROPERTIES = [
   'PARKING', 'ADI', 'ECO 1', 'ECO 2', 'GREEN',
@@ -57,6 +57,15 @@ function sanitizeRecord(item, idx = 0) {
   const dateSentIso = normalizeToIsoDate(item.dateSent);
   const completedIso = normalizeToIsoDate(item.completedDate);
 
+  let technician = String(item.technician || 'Unassigned').trim();
+  let fixLog = String(item.fixLog || '').trim();
+
+  // Guard against legacy shifted rows where JAY DE GUZMAN was stored in fixLog
+  if ((!technician || technician.toLowerCase() === 'unassigned') && fixLog && /jay de guzman/i.test(fixLog)) {
+    technician = fixLog;
+    fixLog = '';
+  }
+
   return {
     id: String(item.id || `jo_${Date.now()}_${idx}`),
     joNumber: String(item.joNumber || `JO-${String(idx + 1).padStart(4, '0')}`).trim(),
@@ -70,10 +79,10 @@ function sanitizeRecord(item, idx = 0) {
     repairDate: repairIso,
     scheduledDate: repairIso,
     description: String(item.description || '').trim(),
-    fixLog: String(item.fixLog || '').trim(),
+    fixLog: fixLog,
     cost: Number(item.cost) || 0,
     requestedBy: String(item.requestedBy || 'Admin').trim(),
-    technician: String(item.technician || 'Unassigned').trim(),
+    technician: technician || 'Unassigned',
     status: sanitizeStatus(item.status),
     dateSent: dateSentIso,
     completedDate: completedIso,
@@ -170,6 +179,7 @@ async function postToGas(payload) {
 
 function startClock() {
   const el = document.getElementById('clockDisplay');
+  if (!el) return;
   const tick = () => {
     const now = new Date();
     el.textContent =
@@ -469,15 +479,15 @@ function renderCalendar() {
         : 'text-slate-400 font-medium';
 
     html += `
-      <div class="min-h-[112px] p-1.5 flex flex-col justify-between group transition ${cellBg}">
+      <div class="min-h-[116px] p-1.5 flex flex-col justify-between group transition ${cellBg}">
         <div>
           <div class="flex items-center justify-between mb-1 px-0.5">
-            <span class="text-[11px] ${dayBadgeClass}">${cellDate.getDate()}</span>
-            <button type="button" onclick="selectDateForNewJobOrder('${iso}')" title="Set Scheduled Date on ${formatShortDate(iso)}" class="opacity-0 group-hover:opacity-100 text-[10px] font-semibold text-[#156534] hover:bg-emerald-100 px-1.5 py-0.5 rounded transition cursor-pointer">
+            <span class="text-xs ${dayBadgeClass}">${cellDate.getDate()}</span>
+            <button type="button" onclick="selectDateForNewJobOrder('${iso}')" title="Set Scheduled Date on ${formatShortDate(iso)}" class="opacity-0 group-hover:opacity-100 text-[11px] font-semibold text-[#156534] hover:bg-emerald-100 px-1.5 py-0.5 rounded transition cursor-pointer">
               + Add
             </button>
           </div>
-          <div class="space-y-1 max-h-[96px] overflow-y-auto pr-0.5">
+          <div class="space-y-1 max-h-[100px] overflow-y-auto pr-0.5">
             ${dayJobs.map(job => renderCalendarEventChip(job, scope === 'ALL')).join('')}
           </div>
         </div>
@@ -507,11 +517,11 @@ function renderCalendarEventChip(job, showProperty) {
   const tenantPart = job.tenantName ? ` (${escapeHtml(job.tenantName)})` : '';
 
   return `
-    <button type="button" onclick="openUpdateModal('${escapeAttr(job.id)}')" title="${escapeAttr(`${job.joNumber} | ${job.property} Unit ${job.unit} | Tenant: ${job.tenantName || '—'} | ${job.taskType} (${job.status})`)}" class="w-full text-left px-1.5 py-1 rounded border text-[10px] leading-tight transition cursor-pointer block ${cls}">
+    <button type="button" onclick="openUpdateModal('${escapeAttr(job.id)}')" title="${escapeAttr(`${job.joNumber} | ${job.property} Unit ${job.unit} | Tenant: ${job.tenantName || '—'} | ${job.taskType} (${job.status})`)}" class="w-full text-left px-2 py-1 rounded border text-xs leading-snug transition cursor-pointer block ${cls}">
       <div class="font-bold truncate">
         ${prefix}Unit ${escapeHtml(job.unit)}${tenantPart}
       </div>
-      <div class="truncate opacity-80">
+      <div class="truncate opacity-85">
         ${escapeHtml(job.joNumber)} • ${escapeHtml(job.taskType)}: ${escapeHtml(job.description)}
       </div>
     </button>
@@ -542,8 +552,8 @@ async function exportToDrive() {
       <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
       <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
     </svg>
-    <span class="text-[11px] font-semibold leading-tight">Exporting...</span>
-    <span class="text-[9px] text-slate-400 leading-tight">Cloud</span>
+    <span class="text-xs font-semibold leading-tight">Exporting...</span>
+    <span class="text-[11px] text-slate-500 leading-tight">Cloud</span>
   `;
 
   try {
@@ -738,12 +748,12 @@ function renderPropertyTabs() {
     };
 
     btn.className = isActive
-      ? 'px-3 py-1 rounded-md text-xs font-bold bg-[#e0f2fe] text-[#0369a1] border border-sky-200 transition shrink-0 flex items-center gap-1.5 cursor-pointer'
-      : 'px-3 py-1 rounded-md text-xs font-semibold bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 transition shrink-0 flex items-center gap-1.5 cursor-pointer';
+      ? 'px-3 py-1.5 rounded-md text-xs font-bold bg-[#e0f2fe] text-[#0369a1] border border-sky-200 transition shrink-0 flex items-center gap-1.5 cursor-pointer'
+      : 'px-3 py-1.5 rounded-md text-xs font-semibold bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 transition shrink-0 flex items-center gap-1.5 cursor-pointer';
 
     btn.innerHTML = `
       <span>${escapeHtml(prop)}</span>
-      ${count > 0 ? `<span class="text-[10px] px-1.5 py-0.2 rounded-full ${isActive ? 'bg-sky-600 text-white' : 'bg-slate-200 text-slate-700'}">${count}</span>` : ''}
+      ${count > 0 ? `<span class="text-[11px] px-1.5 py-0.5 rounded-full ${isActive ? 'bg-sky-600 text-white' : 'bg-slate-200 text-slate-700'}">${count}</span>` : ''}
     `;
     container.appendChild(btn);
   });
@@ -797,71 +807,71 @@ function renderTable() {
     tr.className = 'hover:bg-slate-50/90 transition align-top';
 
     tr.innerHTML = `
-      <td class="py-2.5 px-3 font-mono font-semibold text-slate-800 whitespace-nowrap">
+      <td class="py-3 px-3 font-mono font-semibold text-slate-800 whitespace-nowrap">
         ${escapeHtml(item.joNumber)}
       </td>
-      <td class="py-2.5 px-2.5 whitespace-nowrap">
-        <button onclick="openUnitHistoryModal('${escapeAttr(item.unit)}', '${escapeAttr(item.property)}')" title="View Unit Fix History" class="inline-flex items-center gap-1 font-bold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 px-2 py-1 rounded-md transition cursor-pointer">
+      <td class="py-3 px-2.5 whitespace-nowrap">
+        <button onclick="openUnitHistoryModal('${escapeAttr(item.unit)}', '${escapeAttr(item.property)}')" title="View Unit Fix History" class="inline-flex items-center gap-1 font-bold text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 rounded-md transition cursor-pointer">
           <span>${escapeHtml(item.unit)}</span>
-          <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
           </svg>
         </button>
       </td>
-      <td class="py-2.5 px-3 whitespace-nowrap">
+      <td class="py-3 px-3 whitespace-nowrap">
         <div class="font-semibold text-slate-800">${escapeHtml(item.tenantName || '—')}</div>
-        <div class="text-[11px] text-slate-500 font-mono">${escapeHtml(item.contactNumber || '—')}</div>
+        <div class="text-xs text-slate-500 font-mono">${escapeHtml(item.contactNumber || '—')}</div>
       </td>
-      <td class="py-2.5 px-3 font-medium text-slate-800 whitespace-nowrap">
+      <td class="py-3 px-3 font-medium text-slate-800 whitespace-nowrap">
         ${escapeHtml(item.taskType)}
       </td>
-      <td class="py-2.5 px-2.5 whitespace-nowrap">
+      <td class="py-3 px-2.5 whitespace-nowrap">
         ${renderPriorityBadge(item.priority)}
       </td>
-      <td class="py-2.5 px-2.5 whitespace-nowrap text-slate-600 font-mono text-[11px]">
+      <td class="py-3 px-2.5 whitespace-nowrap text-slate-600 font-mono text-xs">
         ${formatShortDate(item.assessmentDate)}
       </td>
-      <td class="py-2.5 px-2.5 whitespace-nowrap text-slate-700 font-medium font-mono text-[11px]">
+      <td class="py-3 px-2.5 whitespace-nowrap text-slate-700 font-medium font-mono text-xs">
         ${formatShortDate(repairVal)}
       </td>
-      <td class="py-2.5 px-3 min-w-[210px] max-w-[260px]">
+      <td class="py-3 px-3 min-w-[220px] max-w-[280px]">
         <div class="text-slate-800 font-medium leading-snug">${escapeHtml(item.description || '—')}</div>
         ${
           item.fixLog
-            ? `<div class="mt-1.5 text-[11px] bg-emerald-50 border border-emerald-200/80 text-emerald-900 rounded-md px-2 py-1 leading-snug">
-                <span class="font-bold text-[10px] text-emerald-700 mr-1">Fix Log:</span>${escapeHtml(item.fixLog)}
+            ? `<div class="mt-1.5 text-xs bg-emerald-50 border border-emerald-200/80 text-emerald-900 rounded-md px-2.5 py-1 leading-snug">
+                <span class="font-bold text-xs text-emerald-700 mr-1">Fix Log:</span>${escapeHtml(item.fixLog)}
                </div>`
-            : `<div class="mt-1 text-[11px] text-slate-400 italic">No fix log recorded yet</div>`
+            : `<div class="mt-1 text-xs text-slate-400 italic">No fix log recorded yet</div>`
         }
       </td>
-      <td class="py-2.5 px-2.5 whitespace-nowrap font-semibold text-slate-800">
+      <td class="py-3 px-2.5 whitespace-nowrap font-semibold text-slate-800">
         ₱${Number(item.cost).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
       </td>
-      <td class="py-2.5 px-2.5 whitespace-nowrap text-slate-600">
-        <div>${escapeHtml(item.technician)}</div>
-        <div class="text-[10px] text-slate-400">Req: ${escapeHtml(item.requestedBy)}</div>
+      <td class="py-3 px-2.5 whitespace-nowrap text-slate-700">
+        <div class="font-medium">${escapeHtml(item.technician)}</div>
+        <div class="text-xs text-slate-500">Req: ${escapeHtml(item.requestedBy)}</div>
       </td>
-      <td class="py-2.5 px-2.5 whitespace-nowrap">
+      <td class="py-3 px-2.5 whitespace-nowrap">
         ${renderStatusBadge(item.status)}
       </td>
-      <td class="py-2.5 px-2.5 whitespace-nowrap text-slate-600 font-mono text-[11px]">
+      <td class="py-3 px-2.5 whitespace-nowrap text-slate-600 font-mono text-xs">
         ${item.dateSent ? escapeHtml(formatShortDate(item.dateSent)) : '—'}
       </td>
-      <td class="py-2.5 px-3 whitespace-nowrap text-right no-print">
+      <td class="py-3 px-3 whitespace-nowrap text-right no-print">
         <div class="inline-flex items-center gap-1">
-          <button onclick="regenerateJobOrderSlip('${escapeAttr(item.id)}')" title="Regenerate Job Order Form" class="px-2 py-1 rounded bg-[#64748b] hover:bg-[#475569] text-white font-semibold text-[11px] transition cursor-pointer">
+          <button onclick="regenerateJobOrderSlip('${escapeAttr(item.id)}')" title="Regenerate Job Order Form" class="px-2.5 py-1 rounded bg-[#64748b] hover:bg-[#475569] text-white font-semibold text-xs transition cursor-pointer">
             Regenerate
           </button>
-          <button onclick="downloadJobOrderImage('${escapeAttr(item.id)}')" title="Download Job Order as PNG Image" class="px-2 py-1 rounded bg-[#047857] hover:bg-[#065f46] text-white font-semibold text-[11px] transition cursor-pointer">
+          <button onclick="downloadJobOrderImage('${escapeAttr(item.id)}')" title="Download Job Order as PNG Image" class="px-2.5 py-1 rounded bg-[#047857] hover:bg-[#065f46] text-white font-semibold text-xs transition cursor-pointer">
             Img
           </button>
-          <button onclick="markJobOrderSent('${escapeAttr(item.id)}')" title="Mark Job Order as Sent" class="px-2 py-1 rounded bg-[#16a34a] hover:bg-[#15803d] text-white font-semibold text-[11px] transition cursor-pointer">
+          <button onclick="markJobOrderSent('${escapeAttr(item.id)}')" title="Mark Job Order as Sent" class="px-2.5 py-1 rounded bg-[#16a34a] hover:bg-[#15803d] text-white font-semibold text-xs transition cursor-pointer">
             Sent
           </button>
-          <button onclick="openUpdateModal('${escapeAttr(item.id)}')" title="Edit Job Order & Log Fix" class="px-2 py-1 rounded bg-[#0284c7] hover:bg-[#0369a1] text-white font-semibold text-[11px] transition cursor-pointer">
+          <button onclick="openUpdateModal('${escapeAttr(item.id)}')" title="Edit Job Order & Log Fix" class="px-2.5 py-1 rounded bg-[#0284c7] hover:bg-[#0369a1] text-white font-semibold text-xs transition cursor-pointer">
             Edit
           </button>
-          <button onclick="deleteJobOrder('${escapeAttr(item.id)}')" title="Delete Record" class="px-2 py-1 rounded bg-[#dc2626] hover:bg-[#b91c1c] text-white font-semibold text-[11px] transition cursor-pointer">
+          <button onclick="deleteJobOrder('${escapeAttr(item.id)}')" title="Delete Record" class="px-2.5 py-1 rounded bg-[#dc2626] hover:bg-[#b91c1c] text-white font-semibold text-xs transition cursor-pointer">
             Del
           </button>
         </div>
@@ -895,7 +905,7 @@ function renderPriorityBadge(priority) {
     High: 'bg-amber-100 text-amber-800',
     Urgent: 'bg-rose-100 text-rose-700 font-bold'
   };
-  return `<span class="px-2 py-0.5 rounded-full text-[11px] font-medium ${map[priority] || map.Normal}">${escapeHtml(priority)}</span>`;
+  return `<span class="px-2.5 py-0.5 rounded-full text-xs font-medium ${map[priority] || map.Normal}">${escapeHtml(priority)}</span>`;
 }
 
 function renderStatusBadge(status) {
@@ -907,7 +917,7 @@ function renderStatusBadge(status) {
     'Completed': 'bg-emerald-100 text-emerald-800',
     'Cancelled': 'bg-slate-200 text-slate-600'
   };
-  return `<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold ${map[normalized] || 'bg-slate-100 text-slate-700'}">${escapeHtml(normalized)}</span>`;
+  return `<span class="px-2.5 py-1 rounded-full text-xs font-semibold ${map[normalized] || 'bg-slate-100 text-slate-700'}">${escapeHtml(normalized)}</span>`;
 }
 
 // =========================================================================
@@ -941,7 +951,7 @@ function regenerateJobOrderSlip(id) {
         <div class="text-xs font-semibold text-slate-600">MAINTENANCE JOB ORDER &amp; UNIT SERVICE LOG</div>
       </div>
 
-      <div class="grid grid-cols-2 gap-y-2 gap-x-6 py-3 border-y border-slate-300 text-xs mb-4">
+      <div class="grid grid-cols-2 gap-y-2 gap-x-6 py-3 border-y border-slate-300 text-[13px] mb-4">
         <div>Control No.: <strong>${escapeHtml(item.joNumber)}</strong></div>
         <div>Current Status: <strong>${escapeHtml(item.status)}</strong></div>
         <div>Property / Branch: <strong>${escapeHtml(item.property)}</strong></div>
@@ -957,20 +967,20 @@ function regenerateJobOrderSlip(id) {
       </div>
 
       <div class="mb-4">
-        <div class="text-[11px] font-semibold text-slate-500 uppercase mb-1">Reported Issue / Scope of Work</div>
-        <div class="p-3 bg-slate-50 border border-slate-200 rounded text-slate-900">
+        <div class="text-xs font-semibold text-slate-500 uppercase mb-1">Reported Issue / Scope of Work</div>
+        <div class="p-3 bg-slate-50 border border-slate-200 rounded text-[13px] text-slate-900">
           <strong>${escapeHtml(item.description)}</strong>
         </div>
       </div>
 
       <div class="mb-6">
-        <div class="text-[11px] font-semibold text-slate-500 uppercase mb-1">Unit Fix / Parts Replaced Log</div>
-        <div class="p-3 bg-emerald-50/50 border border-emerald-200 rounded text-slate-900 min-h-[64px]">
+        <div class="text-xs font-semibold text-slate-500 uppercase mb-1">Unit Fix / Parts Replaced Log</div>
+        <div class="p-3 bg-emerald-50/50 border border-emerald-200 rounded text-[13px] text-slate-900 min-h-[64px]">
           ${item.fixLog ? `<strong>${escapeHtml(item.fixLog)}</strong>` : 'Pending technician fix entry'}
         </div>
       </div>
 
-      <div class="grid grid-cols-3 gap-4 pt-6 text-center text-[11px]">
+      <div class="grid grid-cols-3 gap-4 pt-6 text-center text-xs">
         <div>
           <div class="pt-6"><strong>${escapeHtml(item.requestedBy)}</strong></div>
           <div class="text-slate-500 mt-1">Requested By</div>
@@ -1064,11 +1074,11 @@ function downloadJobOrderImage(id) {
   let y = 190;
   const drawField = (label, value, xPos, yPos) => {
     ctx.fillStyle = '#64748b';
-    ctx.font = '600 13px Inter, Arial, sans-serif';
+    ctx.font = '600 14px Inter, Arial, sans-serif';
     ctx.fillText(label.toUpperCase(), xPos, yPos);
     ctx.fillStyle = '#0f172a';
-    ctx.font = 'bold 19px Inter, Arial, sans-serif';
-    ctx.fillText(String(value || '—'), xPos, yPos + 24);
+    ctx.font = 'bold 20px Inter, Arial, sans-serif';
+    ctx.fillText(String(value || '—'), xPos, yPos + 25);
   };
 
   drawField('Property', item.property, 72, y);
@@ -1101,7 +1111,7 @@ function downloadJobOrderImage(id) {
 
   y += 34;
   ctx.fillStyle = '#475569';
-  ctx.font = 'bold 15px Inter, Arial, sans-serif';
+  ctx.font = 'bold 16px Inter, Arial, sans-serif';
   ctx.fillText('REPORTED ISSUE / SCOPE OF WORK', 72, y);
   y += 14;
   ctx.fillStyle = '#f8fafc';
@@ -1109,12 +1119,12 @@ function downloadJobOrderImage(id) {
   ctx.strokeStyle = '#cbd5e1';
   ctx.strokeRect(72, y, W - 144, 160);
   ctx.fillStyle = '#0f172a';
-  ctx.font = '500 18px Inter, Arial, sans-serif';
-  wrapCanvasText(ctx, item.description || '—', 94, y + 34, W - 188, 27, 5);
+  ctx.font = '500 19px Inter, Arial, sans-serif';
+  wrapCanvasText(ctx, item.description || '—', 94, y + 34, W - 188, 28, 5);
 
   y += 196;
   ctx.fillStyle = '#156534';
-  ctx.font = 'bold 15px Inter, Arial, sans-serif';
+  ctx.font = 'bold 16px Inter, Arial, sans-serif';
   ctx.fillText('WHAT WAS CHANGED / FIXED IN UNIT (UNIT HISTORY LOG)', 72, y);
   y += 14;
   ctx.fillStyle = '#ecfdf5';
@@ -1122,29 +1132,29 @@ function downloadJobOrderImage(id) {
   ctx.strokeStyle = '#a7f3d0';
   ctx.strokeRect(72, y, W - 144, 185);
   ctx.fillStyle = '#064e3b';
-  ctx.font = '600 18px Inter, Arial, sans-serif';
+  ctx.font = '600 19px Inter, Arial, sans-serif';
   wrapCanvasText(
     ctx,
     item.fixLog || 'Pending technician fix entry',
     94,
     y + 34,
     W - 188,
-    27,
+    28,
     6
   );
 
   y += 250;
   ctx.fillStyle = '#0f172a';
-  ctx.font = 'bold 17px Inter, Arial, sans-serif';
+  ctx.font = 'bold 18px Inter, Arial, sans-serif';
   ctx.fillText(item.requestedBy || 'Admin', 72, y);
   ctx.fillText(item.technician || 'Unassigned', 410, y);
   ctx.fillText('Operations', 710, y);
 
   ctx.fillStyle = '#64748b';
-  ctx.font = '500 14px Inter, Arial, sans-serif';
-  ctx.fillText('Requested By', 72, y + 24);
-  ctx.fillText('Assigned Technician', 410, y + 24);
-  ctx.fillText('Approved By', 710, y + 24);
+  ctx.font = '500 15px Inter, Arial, sans-serif';
+  ctx.fillText('Requested By', 72, y + 25);
+  ctx.fillText('Assigned Technician', 410, y + 25);
+  ctx.fillText('Approved By', 710, y + 25);
 
   const dataUrl = canvas.toDataURL('image/png');
   const a = document.createElement('a');
@@ -1365,7 +1375,7 @@ function renderUnitHistoryTimeline() {
 
   if (matchingOrders.length === 0) {
     container.innerHTML = `
-      <div class="text-center py-12 text-slate-400 text-xs">
+      <div class="text-center py-12 text-slate-400 text-[13px]">
         No maintenance history or fix logs match the selected filter.
       </div>
     `;
@@ -1378,38 +1388,38 @@ function renderUnitHistoryTimeline() {
     <div class="border border-slate-200 rounded-xl p-4 bg-slate-50/60">
       <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200/80">
         <div class="flex flex-wrap items-center gap-2">
-          <span class="font-mono font-bold text-xs bg-slate-800 text-white px-2 py-0.5 rounded">${escapeHtml(order.joNumber)}</span>
+          <span class="font-mono font-bold text-xs bg-slate-800 text-white px-2.5 py-0.5 rounded">${escapeHtml(order.joNumber)}</span>
           <span class="font-bold text-xs text-indigo-800 bg-indigo-100 px-2.5 py-0.5 rounded">${escapeHtml(order.property)} • Unit ${escapeHtml(order.unit)}</span>
-          <span class="font-semibold text-xs text-slate-700">${escapeHtml(order.taskType)}</span>
+          <span class="font-semibold text-[13px] text-slate-700">${escapeHtml(order.taskType)}</span>
         </div>
         <div class="flex items-center gap-2">
-          <span class="text-xs font-bold text-slate-800">₱${Number(order.cost).toLocaleString('en-PH', { minimumFractionDigits: 2 })}</span>
+          <span class="text-[13px] font-bold text-slate-800">₱${Number(order.cost).toLocaleString('en-PH', { minimumFractionDigits: 2 })}</span>
           ${renderStatusBadge(order.status)}
         </div>
       </div>
 
-      <div class="mt-2 text-[11px] text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
+      <div class="mt-2.5 text-xs text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
         <span>Tenant: <strong>${escapeHtml(order.tenantName || '—')}</strong></span>
         <span>Contact: <strong>${escapeHtml(order.contactNumber || '—')}</strong></span>
         <span>Assessment: <strong>${formatShortDate(order.assessmentDate)}</strong></span>
         <span>Scheduled: <strong>${formatShortDate(repairVal)}</strong></span>
       </div>
 
-      <div class="mt-2.5 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+      <div class="mt-2.5 grid grid-cols-1 md:grid-cols-2 gap-3 text-[13px]">
         <div class="bg-white p-3 rounded-lg border border-slate-200/70">
-          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">Reported Issue</span>
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-400 block mb-1">Reported Issue</span>
           <p class="text-slate-700">${escapeHtml(order.description)}</p>
-          <div class="mt-2 text-[11px] text-slate-400">
+          <div class="mt-2 text-xs text-slate-500">
             Req by: ${escapeHtml(order.requestedBy)}
           </div>
         </div>
 
         <div class="bg-emerald-50/70 p-3 rounded-lg border border-emerald-200">
-          <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block mb-1">What Was Changed / Fixed</span>
+          <span class="text-xs font-bold uppercase tracking-wider text-emerald-700 block mb-1">What Was Changed / Fixed</span>
           <p class="text-emerald-950 font-medium">
             ${order.fixLog ? escapeHtml(order.fixLog) : '<span class="italic text-emerald-700/70">Pending technician fix entry</span>'}
           </p>
-          <div class="mt-2 text-[11px] text-emerald-800/80">
+          <div class="mt-2 text-xs text-emerald-800/80">
             Tech: ${escapeHtml(order.technician)} ${order.completedDate ? '• Logged: ' + formatShortDate(order.completedDate) : ''}
           </div>
         </div>
@@ -1418,10 +1428,10 @@ function renderUnitHistoryTimeline() {
       ${
         Array.isArray(order.history) && order.history.length > 0
           ? `<div class="mt-3 pt-2.5 border-t border-slate-200/70">
-              <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1.5">Audit Trail</span>
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-400 block mb-1.5">Audit Trail</span>
               <div class="space-y-1.5">
                 ${order.history.map(h => `
-                  <div class="text-[11px] flex items-start gap-2 text-slate-600">
+                  <div class="text-xs flex items-start gap-2 text-slate-600">
                     <span class="w-1.5 h-1.5 rounded-full bg-indigo-500 mt-1.5 shrink-0"></span>
                     <div>
                       <span class="font-semibold text-slate-800">${escapeHtml(h.action)}</span>
@@ -1449,19 +1459,20 @@ function exportCSV() {
   }
 
   const headers = [
-    'JO Number', 'Property', 'Unit', "Tenant's Name", 'Contact Number',
-    'Task Type', 'Priority', 'Assessment Date', 'Repair Date',
-    'Description', 'Fix / Change Log', 'Cost Estimate (PHP)',
-    'Requested By', 'Technician', 'Status', 'Date Sent', 'Completed Date'
+    'ID', 'JO Number', 'Property', 'Unit', "Tenant's Name", 'Contact Number',
+    'Task Type', 'Priority', 'Assessment Date', 'Repair Date', 'Issue Description',
+    'Fix / Change Log', 'Cost Estimate (PHP)', 'Requested By', 'Technician',
+    'Status', 'Date Sent', 'Completed Date', 'Created At'
   ];
 
   const rows = jobOrders.map(j => [
-    j.joNumber, j.property, j.unit, j.tenantName || '', j.contactNumber || '',
+    j.id, j.joNumber, j.property, j.unit, j.tenantName || '', j.contactNumber || '',
     j.taskType, j.priority, formatShortDate(j.assessmentDate),
     formatShortDate(j.repairDate || j.scheduledDate),
     j.description, j.fixLog || '', j.cost, j.requestedBy, j.technician, j.status,
     j.dateSent ? formatShortDate(j.dateSent) : '',
-    j.completedDate ? formatShortDate(j.completedDate) : ''
+    j.completedDate ? formatShortDate(j.completedDate) : '',
+    j.createdAt || ''
   ]);
 
   const csvContent = [
