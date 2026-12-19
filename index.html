@@ -26,15 +26,15 @@
       height: 8px;
     }
     .pane-scroll::-webkit-scrollbar-track {
-      background: #f1f5f9;
+      background: #e2ede6;
       border-radius: 9999px;
     }
     .pane-scroll::-webkit-scrollbar-thumb {
-      background: #cbd5e1;
+      background: #b7d2c2;
       border-radius: 9999px;
     }
     .pane-scroll::-webkit-scrollbar-thumb:hover {
-      background: #94a3b8;
+      background: #8fb69f;
     }
 
     @media print {
@@ -58,7 +58,7 @@
         <div class="w-8 h-8 rounded bg-[#228b49] text-white flex items-center justify-center font-bold text-sm tracking-tight">
           ER
         </div>
-        <span class="text-base font-bold tracking-tight">Maintenance &amp; Job Order Management</span>
+        <span class="text-base font-bold tracking-tight">Eve's Residences - Maintenance &amp; Job Order Management</span>
         <span class="text-xs font-medium bg-white/15 text-emerald-50 px-3 py-0.5 rounded-full">
           Eve's Residences
         </span>
@@ -216,14 +216,14 @@
 
   <!-- STRICT 100VW x REMAINING-HEIGHT SPLIT WORKSPACE -->
   <main class="flex-1 min-h-0 w-full px-3 py-3 grid grid-cols-1 xl:grid-cols-12 gap-3 overflow-hidden">
-    <!-- LEFT SIDEBAR: SCROLLABLE NEW JOB ORDER FORM -->
-    <section class="xl:col-span-3 h-full min-h-0 bg-white rounded-xl border border-slate-200 shadow-2xs p-3.5 no-print flex flex-col overflow-hidden">
-      <div class="shrink-0 flex items-start justify-between pb-2.5 mb-2.5 border-b border-slate-100">
+    <!-- LEFT SIDEBAR: SCROLLABLE NEW JOB ORDER FORM (DIFFERENT BACKGROUND) -->
+    <section class="xl:col-span-3 h-full min-h-0 bg-[#eef6f1] rounded-xl border border-[#cde3d6] shadow-2xs p-3.5 no-print flex flex-col overflow-hidden">
+      <div class="shrink-0 flex items-start justify-between pb-2.5 mb-2.5 border-b border-[#cde3d6]">
         <div>
-          <h2 class="text-base font-bold text-slate-900">New Job Order</h2>
-          <p class="text-xs text-slate-500">Log a maintenance request &amp; unit fix record.</p>
+          <h2 class="text-base font-bold text-[#14532d]">New Job Order</h2>
+          <p class="text-xs text-[#3f6250]">Log a maintenance request &amp; unit fix record.</p>
         </div>
-        <span id="joNumberPreview" class="font-mono text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200 px-2.5 py-1 rounded">
+        <span id="joNumberPreview" class="font-mono text-xs font-semibold bg-white text-[#14532d] border border-[#b7d2c2] px-2.5 py-1 rounded">
           JO-0001
         </span>
       </div>
@@ -239,7 +239,7 @@
         <div class="grid grid-cols-2 gap-2.5">
           <div>
             <label for="formProperty" class="block text-xs font-semibold text-slate-700 mb-1">Property</label>
-            <select id="formProperty" onchange="syncSidebarPropertyToTab(this.value)" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 bg-white">
+            <select id="formProperty" onchange="syncSidebarPropertyToTab(this.value)" class="w-full border border-[#b7d2c2] rounded-lg px-2.5 py-2 bg-white">
               <option value="ADI">ADI</option>
               <option value="ECO 1" selected>ECO 1</option>
               <option value="ECO 2">ECO 2</option>
@@ -254,7 +254,7 @@
           </div>
           <div>
             <label for="formUnit" class="block text-xs font-semibold text-slate-700 mb-1">Unit</label>
-            <input id="formUnit" list="knownUnitsList" oninput="updateUnitHistoryBadge()" required placeholder="e.g. 5-1, 1E, 302" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 uppercase" />
+            <input id="formUnit" list="knownUnitsList" oninput="updateUnitHistoryBadge()" required placeholder="e.g. 5-1, 1E, 302" class="w-full border border-[#b7d2c2] rounded-lg px-2.5 py-2 bg-white uppercase" />
             <datalist id="knownUnitsList"></datalist>
           </div>
         </div>
@@ -262,17 +262,17 @@
         <div class="grid grid-cols-2 gap-2.5">
           <div>
             <label for="formTenantName" class="block text-xs font-semibold text-slate-700 mb-1">Tenant's Name</label>
-            <input id="formTenantName" type="text" placeholder="Full name" class="w-full border border-slate-300 rounded-lg px-2.5 py-2" />
+            <input id="formTenantName" type="text" placeholder="Full name" class="w-full border border-[#b7d2c2] rounded-lg px-2.5 py-2 bg-white" />
           </div>
           <div>
             <label for="formContactNumber" class="block text-xs font-semibold text-slate-700 mb-1">Contact Number</label>
-            <input id="formContactNumber" type="text" placeholder="09XX XXX XXXX" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 font-mono" />
+            <input id="formContactNumber" type="text" placeholder="09XX XXX XXXX" class="w-full border border-[#b7d2c2] rounded-lg px-2.5 py-2 bg-white font-mono" />
           </div>
         </div>
 
         <div>
           <label for="formTaskType" class="block text-xs font-semibold text-slate-700 mb-1">Task type</label>
-          <select id="formTaskType" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 bg-white">
+          <select id="formTaskType" class="w-full border border-[#b7d2c2] rounded-lg px-2.5 py-2 bg-white">
             <option value="Plumbing">Plumbing</option>
             <option value="Electrical">Electrical</option>
             <option value="Aircon / HVAC">Aircon / HVAC</option>
@@ -286,7 +286,7 @@
         <div class="grid grid-cols-2 gap-2.5">
           <div>
             <label for="formPriority" class="block text-xs font-semibold text-slate-700 mb-1">Priority</label>
-            <select id="formPriority" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 bg-white">
+            <select id="formPriority" class="w-full border border-[#b7d2c2] rounded-lg px-2.5 py-2 bg-white">
               <option value="Low">Low</option>
               <option value="Normal" selected>Normal</option>
               <option value="High">High</option>
@@ -295,49 +295,49 @@
           </div>
           <div>
             <label for="formRepairDate" class="block text-xs font-semibold text-slate-700 mb-1">Scheduled date</label>
-            <input id="formRepairDate" type="date" required class="w-full border border-slate-300 rounded-lg px-2.5 py-2" />
-            <span class="text-[11px] text-slate-500">Displays on the Schedule Calendar.</span>
+            <input id="formRepairDate" type="date" required class="w-full border border-[#b7d2c2] rounded-lg px-2.5 py-2 bg-white" />
+            <span class="text-[11px] text-[#3f6250]">Displays on the Schedule Calendar.</span>
           </div>
         </div>
 
         <div>
           <label for="formAssessmentDate" class="block text-xs font-semibold text-slate-700 mb-1">Assessment date</label>
-          <input id="formAssessmentDate" type="date" class="w-full border border-slate-300 rounded-lg px-2.5 py-2" />
+          <input id="formAssessmentDate" type="date" class="w-full border border-[#b7d2c2] rounded-lg px-2.5 py-2 bg-white" />
         </div>
 
         <div>
           <label for="formDescription" class="block text-xs font-semibold text-slate-700 mb-1">Issue / Request Description</label>
-          <textarea id="formDescription" rows="2" required placeholder="Describe the reported issue or maintenance scope..." class="w-full border border-slate-300 rounded-lg px-2.5 py-2 bg-slate-50/50"></textarea>
+          <textarea id="formDescription" rows="2" required placeholder="Describe the reported issue or maintenance scope..." class="w-full border border-[#b7d2c2] rounded-lg px-2.5 py-2 bg-white"></textarea>
         </div>
 
         <div>
           <label for="formFixLog" class="block text-xs font-semibold text-slate-700 mb-1">
             Fix / Parts Changed Log <span class="font-normal text-slate-500">(Optional on creation)</span>
           </label>
-          <textarea id="formFixLog" rows="2" placeholder="Record parts replaced, items repaired, or actions taken for unit history..." class="w-full border border-slate-300 rounded-lg px-2.5 py-2 bg-slate-50/50"></textarea>
+          <textarea id="formFixLog" rows="2" placeholder="Record parts replaced, items repaired, or actions taken for unit history..." class="w-full border border-[#b7d2c2] rounded-lg px-2.5 py-2 bg-white"></textarea>
         </div>
 
         <div class="grid grid-cols-2 gap-2.5">
           <div>
             <label for="formRequestedBy" class="block text-xs font-semibold text-slate-700 mb-1">Requested By</label>
-            <input id="formRequestedBy" type="text" placeholder="Staff / Tenant name" class="w-full border border-slate-300 rounded-lg px-2.5 py-2" />
+            <input id="formRequestedBy" type="text" placeholder="Staff / Tenant name" class="w-full border border-[#b7d2c2] rounded-lg px-2.5 py-2 bg-white" />
           </div>
           <div>
             <label for="formTechnician" class="block text-xs font-semibold text-slate-700 mb-1">Assigned Technician</label>
-            <input id="formTechnician" type="text" placeholder="Maintenance staff" class="w-full border border-slate-300 rounded-lg px-2.5 py-2" />
+            <input id="formTechnician" type="text" placeholder="Maintenance staff" class="w-full border border-[#b7d2c2] rounded-lg px-2.5 py-2 bg-white" />
           </div>
         </div>
 
         <div>
           <label for="formCost" class="block text-xs font-semibold text-slate-700 mb-1">Cost estimate (PHP)</label>
-          <input id="formCost" type="number" step="0.01" min="0" value="0" class="w-full border border-slate-300 rounded-lg px-2.5 py-2 bg-slate-50/50" />
+          <input id="formCost" type="number" step="0.01" min="0" value="0" class="w-full border border-[#b7d2c2] rounded-lg px-2.5 py-2 bg-white" />
         </div>
 
-        <div class="pt-2.5 pb-1 mt-auto flex items-center gap-2 sticky bottom-0 bg-white border-t border-slate-100">
+        <div class="pt-2.5 pb-1 mt-auto flex items-center gap-2 sticky bottom-0 bg-[#eef6f1] border-t border-[#cde3d6]">
           <button type="submit" class="py-2 px-4 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white font-semibold transition cursor-pointer">
             Create Job Order
           </button>
-          <button type="button" onclick="resetJobOrderForm()" class="py-2 px-4 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold transition cursor-pointer">
+          <button type="button" onclick="resetJobOrderForm()" class="py-2 px-4 rounded-lg bg-white border border-[#b7d2c2] hover:bg-emerald-50 text-slate-700 font-semibold transition cursor-pointer">
             Cancel
           </button>
         </div>
