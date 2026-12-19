@@ -6,10 +6,10 @@ const GAS_URL_STORAGE_KEY = 'eves_residences_maintenance_gas_url';
 const TARGET_DRIVE_FOLDER_ID = '16qV9J2Nz6cYNXs4cri3_pBj4V0g6lT3N';
 
 const DEFAULT_GAS_WEB_APP_URL =
-  'https://script.google.com/macros/s/AKfycbxY__gPX3sApRVniQhWRbyJBT230PkI7z0K5JWqTJsbTUkz0L-_GmBDXPIrYM1vZdSvwA/exec';
+  'https://script.google.com/macros/s/AKfycbzDKeQ8wKYN_uYAPfEx57Qf0cEAeJ-QWT6Tvf83PLbu__iytc821wv-ULk2BvZ3jelqkA/exec';
 
 const PROPERTIES = [
-  'PARKING', 'ADI', 'ECO 1', 'ECO 2', 'GREEN',
+  'ADI', 'ECO 1', 'ECO 2', 'GREEN',
   'HOMEY', 'KALAYAAN', 'PLEASANT', 'B&B', 'DREAM', 'PENTHAUZ'
 ];
 
